@@ -2274,8 +2274,8 @@ async function runHistoryReport(){
       return isOT?[rows[0].old_ot||'none',rows[rows.length-1].new_ot||'none']:[rows[0].old_shift||'',rows[rows.length-1].new_shift||'']; };
     const isOR=x=>x==='OD'||x==='RD';
     const swapRows=[];
-    reqs.forEach(r=>{ const isOT=r.type==='ot_swap'||r.type==='ot_offer'; const other=r.swap_with_staff_id; const d1=dt(r.month_key,r.day), d2=other?dt(r.month_key,r.swap_with_day||r.day):null;
-      const t=r.reviewed_at||null; const a=r.status==='approved'?ba(r.staff_id,r.month_key,r.day,t,isOT):['',''], b=(other&&r.status==='approved')?ba(other,r.month_key,r.swap_with_day||r.day,t,isOT):['',''];
+    reqs.forEach(r=>{ const isOT=r.type==='ot_swap'||r.type==='ot_offer'; const other=r.swap_with_staff_id; const d1=dt(r.month_key,r.day), d2=other?dt(r.swap_with_month_key||r.month_key,r.swap_with_day||r.day):null;
+      const t=r.reviewed_at||null; const a=r.status==='approved'?ba(r.staff_id,r.month_key,r.day,t,isOT):['',''], b=(other&&r.status==='approved')?ba(other,r.swap_with_month_key||r.month_key,r.swap_with_day||r.day,t,isOT):['',''];
       if(r.status==='approved'){ S(r.staff_id).swaps++; if(other) S(other).swaps++; } S(r.staff_id).swapReq++;
       swapRows.push({n:d1.n,row:[d1.txt,label[r.type]||r.type,nm(r.staff_id),a[0],a[1],other?nm(other):'',d2&&d2.txt!==d1.txt?d2.txt:'',b[0],b[1],r.status,r.reviewed_by||'',ts(r.reviewed_at||r.created_at),r.reject_reason||r.note||'']});
     });
@@ -4454,6 +4454,7 @@ async function submitTimeOff(){
 }
 
 function openSwapPicker(targetSid, targetName, fromSelf){
+  window._swArgs=[targetSid,targetName,fromSelf];
   const myId=currentProfile?currentProfile.staff_id:null;
   const myStaff=staffList.find(x=>x.id===myId);
   const myRole=myStaff?myStaff.staff_role:'';
@@ -4464,18 +4465,23 @@ function openSwapPicker(targetSid, targetName, fromSelf){
 
   // Build options showing date + day name + current shift
   function dayOpts(staffId){
-    return days.map(d=>{
-      const sh=getS(staffId,d)||'No shift';
+    const o=days.filter(d=>isDayPublished(d,cm,cy)&&getS(staffId,d)).map(d=>{
+      const sh=getS(staffId,d);
       const dayName=dow[(fday(cy,cm)+d-1)%7];
       return`<option value="${d}">${d} ${MONTHS[cm]} (${dayName}) — ${sh}</option>`;
     }).join('');
+    return o||'<option value="">No published shifts in '+MONTHS[cm]+'</option>';
   }
 
   // For colleague dropdown — show their shift on my selected day
   const colleagueOpts=sameRole.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');
 
   box.innerHTML=`<h3>⇄ Swap shift request</h3>
-  <div class="msub">Only ${myRole} colleagues shown</div>
+  <div class="msub">Only ${myRole} colleagues shown · only published days with a shift are listed. Their shift can be in a different month (e.g. your 30 Nov for their 5 Dec).</div>
+  <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin:2px 0 10px">
+    <button class="btn" style="padding:0 10px" onclick="swapModalMonth(-1)">◀</button>
+    <b style="font-size:13px;min-width:130px;text-align:center">${MONTHS[cm]} ${cy}</b>
+    <button class="btn" style="padding:0 10px" onclick="swapModalMonth(1)">▶</button></div>
   <div class="mf">
     <label>My shift to swap</label>
     <select id="swMyDay" onchange="updateTheirDayLabel()" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
@@ -4501,17 +4507,33 @@ function openSwapPicker(targetSid, targetName, fromSelf){
   document.getElementById('overlay').classList.add('open');
 }
 
-function updateTheirShifts(){
+async function swapModalMonth(n){
+  const [sid,name,fromSelf]=window._swArgs||[null,null,true];
+  cm+=n; if(cm>11){cm=0;cy++} if(cm<0){cm=11;cy--}
+  const l=document.getElementById('mLabel'); if(l) l.textContent=MONTHS[cm]+' '+cy;
+  try{ injectMalaysianHolidays(); }catch(e){}
+  await loadSchedule();
+  openSwapPicker(sid,name,fromSelf);
+}
+const SW_LEAVE=/^(AL|RL|MC|MCP|MCR|EL|ELP|ELR|UL|CL|HOSP|TO|PH)$|H[12]AL$/;
+async function updateTheirShifts(){
   const colleagueId=document.getElementById('swColleague').value;
-  if(!colleagueId){document.getElementById('swTheirDay').innerHTML='<option>— Select colleague first —</option>';return;}
-  const days=Array.from({length:dim(cy,cm)},(_,i)=>i+1);
+  const sel=document.getElementById('swTheirDay');
+  if(!colleagueId){sel.innerHTML='<option>— Select colleague first —</option>';updateSwapPreview();return;}
+  sel.innerHTML='<option value="">Loading…</option>';
+  const myId=currentProfile?currentProfile.staff_id:null;
+  await otswLoad(myId,colleagueId);
   const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  const opts=days.map(d=>{
-    const sh=getS(colleagueId,d)||'No shift';
-    const dayName=dow[(fday(cy,cm)+d-1)%7];
-    return`<option value="${d}">${d} ${MONTHS[cm]} (${dayName}) — ${sh}</option>`;
-  }).join('');
-  document.getElementById('swTheirDay').innerHTML=opts;
+  const opts=[];
+  otswMonths().forEach(([y,m0])=>{
+    const mk=y+'-'+(m0+1);
+    for(let d=1;d<=dim(y,m0);d++){
+      const sh=otswS(colleagueId,mk,d);
+      if(!sh||SW_LEAVE.test(sh)||!isDayPublished(d,m0,y)) continue;
+      opts.push(`<option value="${mk}|${d}">${d} ${MONTHS[m0]} ${y!==cy?y+' ':''}(${dow[new Date(y,m0,d).getDay()]}) — ${sh}</option>`);
+    }
+  });
+  sel.innerHTML=opts.length?opts.join(''):'<option value="">No published shifts for this colleague</option>';
   updateSwapPreview();
 }
 
@@ -4519,21 +4541,22 @@ function updateSwapPreview(){
   const myId=currentProfile?currentProfile.staff_id:null;
   const myDay=document.getElementById('swMyDay')?.value;
   const colleagueId=document.getElementById('swColleague')?.value;
-  const theirDay=document.getElementById('swTheirDay')?.value;
+  const tv=(document.getElementById('swTheirDay')?.value||'').split('|');
   const preview=document.getElementById('swPreview');
-  if(!myDay||!colleagueId||!theirDay){if(preview)preview.style.display='none';return;}
+  if(!myDay||!colleagueId||!tv[1]){if(preview)preview.style.display='none';return;}
   const myShift=getS(myId,myDay)||'No shift';
-  const theirShift=getS(colleagueId,theirDay)||'No shift';
+  const theirShift=otswS(colleagueId,tv[0],+tv[1])||'No shift';
   const colleague=staffList.find(x=>x.id===colleagueId);
   const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const [ty,tm]=tv[0].split('-').map(Number);
   const myDayName=dow[(fday(cy,cm)+parseInt(myDay)-1)%7];
-  const theirDayName=dow[(fday(cy,cm)+parseInt(theirDay)-1)%7];
+  const theirDayName=dow[new Date(ty,tm-1,+tv[1]).getDay()];
   if(preview){
     preview.style.display='';
     preview.innerHTML=`
       <b>Swap summary:</b><br>
       You give up: <b>${myDay} ${MONTHS[cm]} (${myDayName}) — ${myShift}</b><br>
-      You receive: <b>${theirDay} ${MONTHS[cm]} (${theirDayName}) — ${theirShift}</b> from ${colleague?colleague.name:'?'}
+      You receive: <b>${tv[1]} ${MONTHS[tm-1]} (${theirDayName}) — ${theirShift}</b> from ${colleague?colleague.name:'?'}
     `;
   }
 }
@@ -4542,14 +4565,16 @@ async function submitSwapRequest(){
   const myId=currentProfile?currentProfile.staff_id:null;
   const myDay=parseInt(document.getElementById('swMyDay').value);
   const colleagueId=document.getElementById('swColleague').value;
-  const theirDay=parseInt(document.getElementById('swTheirDay').value);
+  const tv=(document.getElementById('swTheirDay').value||'').split('|');
+  const theirMK=tv[0], theirDay=parseInt(tv[1]);
   const note=document.getElementById('swNote').value;
   const errEl=document.getElementById('swErr');
   if(!colleagueId){errEl.textContent='Please select a colleague.';return;}
-  // Block if both shifts are identical — no point swapping
+  if(!myDay||!theirDay){errEl.textContent='Pick a published day for both sides (use ◀ ▶ to change your month).';return;}
+  const myMK=cy+'-'+(cm+1);
   const myShift=getS(myId,myDay)||'';
-  const theirShift=getS(colleagueId,theirDay)||'';
-  if(myShift&&theirShift&&myShift===theirShift){
+  const theirShift=otswS(colleagueId,theirMK,theirDay)||'';
+  if(myShift&&theirShift&&myShift===theirShift&&theirMK===myMK){
     errEl.textContent=`Both shifts are the same (${myShift}) — no swap needed.`;return;
   }
   if(!myShift){errEl.textContent='You have no shift on that day.';return;}
@@ -4558,8 +4583,9 @@ async function submitSwapRequest(){
   const {error}=await sb.from('requests').insert({
     type:'swap', status:'pending_peer',
     requester_name:currentProfile?currentProfile.display_name:'',
-    staff_id:myId, month_key:cy+'-'+(cm+1), day:myDay,
-    swap_with_staff_id:colleagueId, swap_with_day:theirDay, note
+    staff_id:myId, month_key:myMK, day:myDay,
+    swap_with_staff_id:colleagueId, swap_with_day:theirDay,
+    swap_with_month_key:theirMK!==myMK?theirMK:null, note
   });
   if(error){errEl.textContent=error.message;return;}
   closeModal();
@@ -7107,9 +7133,12 @@ async function renderRequestsTab(){
     const _yr=parseInt(year)||cy;
     const _mo=parseInt((r.month_key||'').split('-')[1]||1)-1;
     const dayName=r.day?dow[(fday(_yr,_mo)+r.day-1)%7]:'';
-    const swDayName=r.swap_with_day?dow[(fday(_yr,_mo)+r.swap_with_day-1)%7]:'';
+    const _swMK=r.swap_with_month_key||r.month_key||'';
+    const _swY=parseInt(_swMK.split('-')[0])||_yr, _swM=(parseInt(_swMK.split('-')[1])||(_mo+1))-1;
+    const swMonthName=MONTHS[_swM]||monthName;
+    const swDayName=r.swap_with_day?dow[(fday(_swY,_swM)+r.swap_with_day-1)%7]:'';
     const myShift=r.day&&staff?getS(staff.id,r.day)||'No shift':'';
-    const theirShift=r.swap_with_day&&swStaff?getS(swStaff.id,r.swap_with_day)||'No shift':'';
+    const theirShift=r.swap_with_day&&swStaff?(r.swap_with_month_key&&r.swap_with_month_key!==r.month_key?(schedData[swStaff.id+'_'+r.swap_with_day+'_'+r.swap_with_month_key]||''):(getS(swStaff.id,r.swap_with_day)||'No shift')):'';
     const since=timeSince(r.created_at);
     // Per-row status flags
     const rIsPending=r.status==='pending';
@@ -7122,14 +7151,14 @@ async function renderRequestsTab(){
       detail=`Change <b>${staff?staff.name:'?'}</b> on <b>${r.day} ${monthName} (${dayName})</b> from <b>${r.prev_shift||'—'}</b> to <b>${r.shift_requested}</b><br><span style="font-size:11px;color:var(--text2)">Reason: ${(r.note||'').replace(/</g,'&lt;')}</span><br><span style="font-size:10px;color:var(--text3)">Requested by ${r.requester_name||''}</span>`;
     } else if(r.type==='ot_swap'){
       const myOTDay=r.day?`day ${r.day} ${monthName} (${dayName})`:'?';
-      const theirOTDay=r.swap_with_day?`day ${r.swap_with_day} ${monthName} (${swDayName})`:'?';
+      const _swMN=r.swap_with_month_key?MONTHS[parseInt(r.swap_with_month_key.split('-')[1])-1]:monthName; const _swDN=r.swap_with_day?dow[(fday(r.swap_with_month_key?parseInt(r.swap_with_month_key.split('-')[0]):_yr,r.swap_with_month_key?parseInt(r.swap_with_month_key.split('-')[1])-1:_mo)+r.swap_with_day-1)%7]:''; const theirOTDay=r.swap_with_day?`day ${r.swap_with_day} ${_swMN} (${_swDN})`:'?';
       detail=`Swap OT on <b>${myOTDay}</b> with <b>${swStaff?swStaff.name:'?'}</b>'s OT on <b>${theirOTDay}</b>`;
     } else if(r.type==='ot_offer'){
       const offerDay=r.day?`${r.day} ${monthName} (${dayName})`:'?';
       detail=`Offering OT on <b>${offerDay}</b> to <b>${swStaff?swStaff.name:'?'}</b>`;
       if(r.note) detail+=`<br><span style="font-size:10px;color:var(--text3)">${r.note}</span>`;
     } else if(isSwap){
-      detail=`Swap day <b>${r.day} ${monthName} (${dayName})</b> — ${myShift}<br>with <b>${swStaff?swStaff.name:'?'}</b> on <b>${r.swap_with_day} ${monthName} (${swDayName})</b> — ${theirShift}`;
+      detail=`Swap day <b>${r.day} ${monthName} (${dayName})</b> — ${myShift}<br>with <b>${swStaff?swStaff.name:'?'}</b> on <b>${r.swap_with_day} ${swMonthName} (${swDayName})</b>${theirShift?' — '+theirShift:''}`;
     } else {
       detail=`Requesting <b>${r.shift_requested||'leave'}</b> on <b>${r.day} ${monthName} (${dayName})</b>${myShift?' · current: '+myShift:''}`;
     }
@@ -7459,6 +7488,31 @@ async function approveRequest(rid){
     else toast('✓ Shift swap approved — shifts exchanged','ok');
   } else if(r.type==='shift_change'){
     // handled before the generic approve (needs admin) — see below
+
+  } else if(r.type==='ot_swap'&&r.swap_with_month_key&&r.swap_with_month_key!==rMonthOverride){
+    // OT swap across two different months — work on the database rows directly
+    const mkB=r.swap_with_month_key;
+    const getRow=async(sid,mk,d)=>{ const {data}=await sb.from('schedule').select('shift,ot_hours,ot_start,ot_end,ot_type').eq('staff_id',sid).eq('month_key',mk).eq('day',d).maybeSingle(); return data; };
+    const hasOT=x=>x&&(x.ot_hours||x.ot_start);
+    const setOT=async(sid,mk,d,ot)=>{
+      const patch=ot?{ot_hours:ot.ot_hours,ot_start:ot.ot_start,ot_end:ot.ot_end,ot_type:ot.ot_type}:{ot_hours:null,ot_start:null,ot_end:null,ot_type:null};
+      const ex=await getRow(sid,mk,d);
+      if(ex) return sb.from('schedule').update(patch).eq('staff_id',sid).eq('month_key',mk).eq('day',d);
+      if(ot) return sb.from('schedule').insert({staff_id:sid,month_key:mk,day:d,shift:'',...patch});
+    };
+    const A=await getRow(r.staff_id,rMonthOverride,r.day), B=await getRow(r.swap_with_staff_id,mkB,r.swap_with_day);
+    if(!hasOT(A)||!hasOT(B)){ toast('One of the OT slots no longer exists — swap not applied','err'); }
+    else{
+      const e1=await setOT(r.swap_with_staff_id,rMonthOverride,r.day,A);
+      const e2=await setOT(r.staff_id,mkB,r.swap_with_day,B);
+      if((e1&&e1.error)||(e2&&e2.error)){ toast('OT swap error: '+((e1&&e1.error)||(e2&&e2.error)).message,'err'); }
+      else{
+        await setOT(r.staff_id,rMonthOverride,r.day,null);
+        await setOT(r.swap_with_staff_id,mkB,r.swap_with_day,null);
+        toast('✓ OT swap approved — overtime slots exchanged (across months)','ok');
+        await loadSchedule();
+      }
+    }
 
   } else if(r.type==='ot_swap'){
     const otA=otData[r.staff_id+'_'+r.day+'_'+rMonthOverride]||otData[r.staff_id+'_'+r.day]||otLost[r.staff_id+'_'+r.day+'_'+rMonthOverride]||otLost[r.staff_id+'_'+r.day];
@@ -10810,6 +10864,21 @@ async function renderProfileCard(forceSid){
 }
 
 // ── BREAK SWAP REQUEST ──
+function otswMonths(){ const r=[]; for(let k=-1;k<=2;k++){ let m=cm+k,y=cy; while(m>11){m-=12;y++} while(m<0){m+=12;y--} r.push([y,m]); } return r; }
+async function otswLoad(myId,cId){
+  window._otsw=window._otsw||{};
+  for(const [y,m0] of otswMonths()){
+    const mk=y+'-'+(m0+1);
+    const {data}=await sb.from('schedule').select('staff_id,day,shift,ot_hours,ot_start,ot_end,ot_type').eq('month_key',mk).in('staff_id',[myId,cId]);
+    (data||[]).forEach(r=>{
+      if(viewerRestricted()&&!isDayPublished(r.day,m0,y)) return;
+      const hasOT=(r.ot_hours||r.ot_start)&&!MC_FAM.has(r.shift);
+      window._otsw[mk+'|'+r.staff_id+'|'+r.day]={shift:r.shift||'',ot:hasOT?{hours:r.ot_hours||0,start:r.ot_start||'',end:r.ot_end||'',type:r.ot_type||'OT'}:null};
+    });
+  }
+}
+function otswS(sid,mk,d){ const c=window._otsw&&window._otsw[mk+'|'+sid+'|'+d]; return c?c.shift:''; }
+function otswO(sid,mk,d){ const c=window._otsw&&window._otsw[mk+'|'+sid+'|'+d]; return c&&c.ot||null; }
 async function otModalMonth(n,kind){
   cm+=n; if(cm>11){cm=0;cy++} if(cm<0){cm=11;cy--}
   const l=document.getElementById('mLabel'); if(l) l.textContent=MONTHS[cm]+' '+cy;
@@ -10865,19 +10934,23 @@ function openOTSwapRequest(){
     <button class="btn btn-blue" onclick="submitOTSwap()">Submit request</button>
   </div>`;
 
-  // Populate their OT days when colleague selected
-  document.getElementById('otswColleague').addEventListener('change',function(){
+  // Populate their OT days (this month and nearby months) when colleague selected
+  document.getElementById('otswColleague').addEventListener('change',async function(){
     const cId=this.value;
-    const theirOTDays=days.filter(d=>getOTHours(cId,d)>0);
     const sel=document.getElementById('otswTheirDay');
-    if(!theirOTDays.length){
-      sel.innerHTML='<option value="">This colleague has no OT</option>';return;
-    }
-    sel.innerHTML='<option value="">— Select day —</option>'+theirOTDays.map(d=>{
-      const otObj=getOT(cId,d);
-      const dt=new Date(cy,cm,d);
-      return`<option value="${d}">${d} ${MONTHS[cm]} (${dow[dt.getDay()]}) — OT ${otObj?.start||''}${otObj?.end?'–'+otObj.end:''} ${otObj?.hours?'('+otObj.hours+'h)':''}`;
-    }).join('');
+    if(!cId){ sel.innerHTML='<option value="">— Select colleague first —</option>'; return; }
+    sel.innerHTML='<option value="">Loading…</option>';
+    await otswLoad(myId,cId);
+    const opts=[];
+    otswMonths().forEach(([y,m0])=>{
+      const mk=y+'-'+(m0+1);
+      for(let d=1;d<=dim(y,m0);d++){
+        const o=otswO(cId,mk,d); if(!o||!(o.hours>0)) continue;
+        const dt=new Date(y,m0,d);
+        opts.push(`<option value="${mk}|${d}">${d} ${MONTHS[m0]} ${y!==cy?y+' ':''}(${dow[dt.getDay()]}) — OT ${o.start||''}${o.end?'–'+o.end:''} ${o.hours?'('+o.hours+'h)':''}</option>`);
+      }
+    });
+    sel.innerHTML=opts.length?'<option value="">— Select day —</option>'+opts.join(''):'<option value="">This colleague has no OT</option>';
   });
 
   document.getElementById('overlay').classList.add('open');
@@ -11009,7 +11082,9 @@ async function submitOTSwap(){
   const myId=currentProfile?.staff_id;
   const myDay=parseInt(document.getElementById('otswMyDay').value);
   const colleague=document.getElementById('otswColleague').value;
-  const theirDay=parseInt(document.getElementById('otswTheirDay').value);
+  const _tv=(document.getElementById('otswTheirDay').value||'').split('|');
+  const theirMK=_tv[0], theirDay=parseInt(_tv[1]);
+  const myMK=cy+'-'+(cm+1);
   const note=document.getElementById('otswNote').value;
   const err=document.getElementById('otswErr');
   if(!myDay){err.textContent='Please select your OT day';return;}
@@ -11019,8 +11094,8 @@ async function submitOTSwap(){
   err.textContent='Checking for conflicts…';
 
   // Get both OT objects
-  const myOT=getOT(myId,myDay);
-  const theirOT=getOT(colleague,theirDay);
+  const myOT=otswO(myId,myMK,myDay)||getOT(myId,myDay);
+  const theirOT=otswO(colleague,theirMK,theirDay);
   const collStaff=staffList.find(s=>s.id===colleague);
   const collName=collStaff?.name||'Colleague';
 
@@ -11034,7 +11109,7 @@ async function submitOTSwap(){
   if(myOT&&myOT.start&&myOT.end){
     const otS=toMins(myOT.start), otE=toMins(myOT.end);
     // Check against MY shift on THEIR day (after swap I'd be working their day)
-    const myShiftOnTheirDay=getS(myId,theirDay,cm,cy);
+    const myShiftOnTheirDay=otswS(myId,theirMK,theirDay);
     if(myShiftOnTheirDay&&!['AL','RL','MC','EL','PH'].includes(myShiftOnTheirDay)){
       const shS=getShiftStart(myShiftOnTheirDay);
       const shE=getShiftEnd(myShiftOnTheirDay);
@@ -11043,7 +11118,7 @@ async function submitOTSwap(){
       }
     }
     // Check against colleague's existing OT on their day
-    const theirExistingOT=getOT(colleague,myDay);
+    const theirExistingOT=otswO(colleague,myMK,myDay);
     if(theirExistingOT&&theirExistingOT.start&&theirExistingOT.end){
       const tS=toMins(theirExistingOT.start), tE=toMins(theirExistingOT.end);
       if(overlaps(otS,otE,tS,tE)){
@@ -11055,7 +11130,7 @@ async function submitOTSwap(){
   // Check: their OT going to my day — does it conflict with MY shift on my day?
   if(theirOT&&theirOT.start&&theirOT.end){
     const otS=toMins(theirOT.start), otE=toMins(theirOT.end);
-    const myShiftOnMyDay=getS(myId,myDay,cm,cy);
+    const myShiftOnMyDay=otswS(myId,myMK,myDay);
     if(myShiftOnMyDay&&!['AL','RL','MC','EL','PH'].includes(myShiftOnMyDay)){
       const shS=getShiftStart(myShiftOnMyDay);
       const shE=(SHIFT_END&&SHIFT_END[myShiftOnMyDay])||(shS+9*60);
@@ -11075,7 +11150,7 @@ async function submitOTSwap(){
   // Also check: does my OT overlap with colleague's shift on my day?
   if(myOT&&myOT.start&&myOT.end){
     const otS=toMins(myOT.start), otE=toMins(myOT.end);
-    const collShiftOnMyDay=getS(colleague,myDay,cm,cy);
+    const collShiftOnMyDay=otswS(colleague,myMK,myDay);
     if(collShiftOnMyDay&&!['AL','RL','MC','EL','PH'].includes(collShiftOnMyDay)){
       const shS=getShiftStart(collShiftOnMyDay);
       const shE=(SHIFT_END&&SHIFT_END[collShiftOnMyDay])||(shS+9*60);
@@ -11089,26 +11164,26 @@ async function submitOTSwap(){
     err.innerHTML=`<div style="color:var(--red);background:var(--red-bg);border:1px solid var(--red-bd);border-radius:var(--r);padding:8px 10px;font-size:11px;margin-top:4px">
       ${conflicts.map(c=>`⚠️ ${c}`).join('<br><br>')}
       <br><br>
-      <button class="btn btn-red" style="font-size:11px;height:26px" onclick="forceSubmitOTSwap(${myDay},this.dataset.cid,${theirDay})" data-cid="${colleague}">Submit anyway</button>
+      <button class="btn btn-red" style="font-size:11px;height:26px" onclick="forceSubmitOTSwap(${myDay},this.dataset.cid,${theirDay},'${theirMK}')" data-cid="${colleague}">Submit anyway</button>
     </div>`;
     return;
   }
 
   err.textContent='Submitting…';
-  await _doSubmitOTSwap(myId,myDay,colleague,theirDay,myOT,theirOT,note);
+  await _doSubmitOTSwap(myId,myDay,colleague,theirDay,myOT,theirOT,note,theirMK);
 }
 
-async function forceSubmitOTSwap(myDay,colleagueOrEl,theirDay){
+async function forceSubmitOTSwap(myDay,colleagueOrEl,theirDay,theirMK){
   const colleague=typeof colleagueOrEl==='string'?colleagueOrEl:colleagueOrEl;
   const myId=currentProfile?.staff_id;
-  const myOT=getOT(myId,myDay);
-  const theirOT=getOT(colleague,theirDay);
+  const myOT=otswO(myId,cy+'-'+(cm+1),myDay)||getOT(myId,myDay);
+  const theirOT=otswO(colleague,theirMK,theirDay);
   const note=document.getElementById('otswNote')?.value||'';
   document.getElementById('otswErr').textContent='Submitting…';
-  await _doSubmitOTSwap(myId,myDay,colleague,theirDay,myOT,theirOT,note);
+  await _doSubmitOTSwap(myId,myDay,colleague,theirDay,myOT,theirOT,note,theirMK);
 }
 
-async function _doSubmitOTSwap(myId,myDay,colleague,theirDay,myOT,theirOT,note){
+async function _doSubmitOTSwap(myId,myDay,colleague,theirDay,myOT,theirOT,note,theirMK){
   const collStaff=staffList.find(s=>s.id===colleague);
   const {error}=await sb.from('requests').insert({
     type:'ot_swap', status:'pending_peer',
@@ -11117,7 +11192,8 @@ async function _doSubmitOTSwap(myId,myDay,colleague,theirDay,myOT,theirOT,note){
     day:myDay,
     swap_with_staff_id:colleague,
     swap_with_day:theirDay,
-    note:`OT swap: my day ${myDay} (${myOT?.start||'?'}–${myOT?.end||'?'}) ⇄ ${collStaff?.name||'colleague'}'s day ${theirDay} (${theirOT?.start||'?'}–${theirOT?.end||'?'}). ${note}`
+    swap_with_month_key:(theirMK&&theirMK!==cy+'-'+(cm+1))?theirMK:null,
+    note:`OT swap: my day ${myDay} (${myOT?.start||'?'}–${myOT?.end||'?'}) ⇄ ${collStaff?.name||'colleague'}'s day ${theirDay}${(theirMK&&theirMK!==cy+'-'+(cm+1))?' ('+MONTHS[+theirMK.split('-')[1]-1]+')':''} (${theirOT?.start||'?'}–${theirOT?.end||'?'}). ${note}`
   });
   if(error){document.getElementById('otswErr').textContent=error.message;return;}
   closeModal();
