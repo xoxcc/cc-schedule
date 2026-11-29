@@ -10810,6 +10810,13 @@ async function renderProfileCard(forceSid){
 }
 
 // ── BREAK SWAP REQUEST ──
+async function otModalMonth(n,kind){
+  cm+=n; if(cm>11){cm=0;cy++} if(cm<0){cm=11;cy--}
+  const l=document.getElementById('mLabel'); if(l) l.textContent=MONTHS[cm]+' '+cy;
+  try{ injectMalaysianHolidays(); }catch(e){}
+  await loadSchedule();
+  if(kind==='offer') openOTOfferRequest(); else openOTSwapRequest();
+}
 function openOTSwapRequest(){
   const myId=currentProfile?.staff_id;
   if(!myId){toast('No staff profile linked','err');return;}
@@ -10825,7 +10832,11 @@ function openOTSwapRequest(){
   const box=document.getElementById('modalBox');
 
   box.innerHTML=`<h3>⏱ Swap overtime</h3>
-  <div class="msub">Request to swap your OT slot with a ${myRole} colleague</div>
+  <div class="msub">Request to swap your OT slot with a ${myRole} colleague. Both OT days must be in the month shown.</div>
+  <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin:2px 0 10px">
+    <button class="btn" style="padding:0 10px" onclick="otModalMonth(-1,'swap')">◀</button>
+    <b style="font-size:13px;min-width:130px;text-align:center">${MONTHS[cm]} ${cy}</b>
+    <button class="btn" style="padding:0 10px" onclick="otModalMonth(1,'swap')">▶</button></div>
   <div class="mf">
     <label>My OT day to swap</label>
     <select id="otswMyDay" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
@@ -10885,6 +10896,10 @@ function openOTOfferRequest(){
 
   box.innerHTML=`<h3>🎁 Offer overtime</h3>
   <div class="msub">Offer your OT slot to a ${myRole} colleague</div>
+  <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin:2px 0 10px">
+    <button class="btn" style="padding:0 10px" onclick="otModalMonth(-1,'offer')">◀</button>
+    <b style="font-size:13px;min-width:130px;text-align:center">${MONTHS[cm]} ${cy}</b>
+    <button class="btn" style="padding:0 10px" onclick="otModalMonth(1,'offer')">▶</button></div>
   <div class="mf">
     <div style="font-size:11px;padding:8px 10px;background:var(--teal-bg);color:var(--teal);border:1px solid var(--teal-bd);border-radius:var(--r);margin-bottom:8px">
       Your OT will be transferred to the colleague if they accept and TL approves.
