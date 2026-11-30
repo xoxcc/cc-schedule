@@ -5868,7 +5868,10 @@ function cellVal(sid,day){
   const mk=vd.year+'-'+(vd.month+1);
   const sk=sid+'_'+day, fk=sk+'_'+mk;
   const ot=otData[fk]??otData[sk]??null;
-  return {shift:schedData[fk]??schedData[sk]??'', ot:ot?{...ot}:null};
+  const shift=schedData[fk]??schedData[sk]??'';
+  // leave cells (MC, EL, AL …) carry their comment along when copied / filled
+  const remark=(LEAVE_NO_OT.has(shift)||MC_FAM.has(shift))?(remarkData[fk]??remarkData[sk]??''):'';
+  return {shift, ot:ot?{...ot}:null, remark};
 }
 function readBlock(r){
   const out=[];
@@ -5893,14 +5896,18 @@ async function applyCells(changes,label,opts={}){
     const newShift=c.shift||'';
     const newOT=MC_FAM.has(newShift)?prevOT:((newShift&&!LEAVE_NO_OT.has(newShift))?(c.ot===undefined?prevOT:c.ot):null);   // OT on an MC day is a record: pasting never wipes it
     const hasRemark=!!remarkData[fk];
-    if(prevShift===newShift&&JSON.stringify(prevOT||null)===JSON.stringify(newOT||null)&&!(newShift===''&&hasRemark)) continue;
+    const newRemark=(newShift&&c.remark)?c.remark:undefined;
+    const remarkChanged=newRemark!==undefined&&newRemark!==(remarkData[fk]||'');
+    if(prevShift===newShift&&JSON.stringify(prevOT||null)===JSON.stringify(newOT||null)&&!(newShift===''&&hasRemark)&&!remarkChanged) continue;
     undo.push({staffId:c.sid,day,month_key:mk,prevShift:prevShift||null,prevOT:prevOT?{...prevOT}:null});
     { const dk=mk+'-'+day; if(publishedDays[dk]) pubChanged=true; }
     if(newShift){
       const hasOT=newOT&&(newOT.hours||newOT.start);
-      ups.push({staff_id:c.sid,month_key:mk,day,shift:newShift,
+      const row={staff_id:c.sid,month_key:mk,day,shift:newShift,
         ot_hours:hasOT?(newOT.hours||null):null, ot_start:hasOT?(newOT.start||null):null,
-        ot_end:hasOT?(newOT.end||null):null, ot_type:hasOT?(newOT.type||'OT'):null});
+        ot_end:hasOT?(newOT.end||null):null, ot_type:hasOT?(newOT.type||'OT'):null};
+      if(newRemark!==undefined) row.remark=newRemark;
+      ups.push(row);
     } else dels.push({sid:c.sid,mk,day});
   }
   if(!undo.length){ if(!opts.quiet) toast('Nothing changed','ok'); return 0; }
@@ -5909,9 +5916,12 @@ async function applyCells(changes,label,opts={}){
     const swaps=ups.filter(u=>{ const pv=schedData[u.staff_id+'_'+u.day+'_'+u.month_key]??schedData[u.staff_id+'_'+u.day]??''; return isWorkCode(pv)&&isWorkCode(u.shift)&&pv!==u.shift; });
     if(swaps.length&&!canPower('change_shift_direct')){ toast(`${swaps.length} cell${swaps.length>1?'s':''} would change one shift to another — that needs admin approval. Open the cell and request the change with a reason.`,'err'); return 0; }
   }
-  for(let i=0;i<ups.length;i+=500){
-    const {error}=await sb.from('schedule').upsert(ups.slice(i,i+500),{onConflict:'staff_id,month_key,day'});
-    if(error){ toast('Save failed: '+error.message,'err'); await loadSchedule(); return -1; }
+  // rows that carry a comment go in their own upsert so other rows keep whatever comment they already have
+  for(const grpRows of [ups.filter(u=>u.remark===undefined),ups.filter(u=>u.remark!==undefined)]){
+    for(let i=0;i<grpRows.length;i+=500){
+      const {error}=await sb.from('schedule').upsert(grpRows.slice(i,i+500),{onConflict:'staff_id,month_key,day'});
+      if(error){ toast('Save failed: '+error.message,'err'); await loadSchedule(); return -1; }
+    }
   }
   const grp={};
   dels.forEach(d=>{ const k=d.sid+'|'+d.mk; (grp[k]=grp[k]||[]).push(d.day); });
@@ -5923,6 +5933,7 @@ async function applyCells(changes,label,opts={}){
   ups.forEach(u=>{
     const sk=u.staff_id+'_'+u.day, fk=sk+'_'+u.month_key;
     schedData[sk]=u.shift; schedData[fk]=u.shift;
+    if(u.remark!==undefined){ remarkData[sk]=u.remark; remarkData[fk]=u.remark; }
     delete otData[sk]; delete otData[fk]; delete otLost[sk]; delete otLost[fk];
     if(u.ot_hours||u.ot_start){ const o={hours:u.ot_hours||0,start:u.ot_start||'',end:u.ot_end||'',type:u.ot_type||'OT'}; const T=MC_FAM.has(u.shift)?otLost:otData; T[sk]=o; T[fk]={...o}; }
   });
@@ -5982,7 +5993,7 @@ async function pasteBlock(block,internal){
     const ri=r.r0+i, ci=r.c0+j;
     if(ri>=r.rows.length||ci>=r.cols.length) continue;
     const src=block[i%h][j%w]; if(!src) continue;
-    ch.push({sid:r.rows[ri],day:r.cols[ci],shift:src.shift||'',ot:internal?(src.ot||null):undefined});
+    ch.push({sid:r.rows[ri],day:r.cols[ci],shift:src.shift||'',ot:internal?(src.ot||null):undefined,remark:internal?(src.remark||undefined):undefined});
   }
   const lastR=Math.min(r.rows.length-1,r.r0+th-1), lastC=Math.min(r.cols.length-1,r.c0+tw-1);
   selAnchor={sid:r.rows[r.r0],day:r.cols[r.c0]};
@@ -6057,7 +6068,7 @@ async function finishFill(){
   for(let i=t.r0;i<=t.r1;i++) for(let j=t.c0;j<=t.c1;j++){
     if(inR(b,i,j)) continue;
     const c=src[(((i-b.r0)%h)+h)%h][(((j-b.c0)%w)+w)%w];
-    ch.push({sid:t.rows[i],day:t.cols[j],shift:c.shift||'',ot:c.ot||null});
+    ch.push({sid:t.rows[i],day:t.cols[j],shift:c.shift||'',ot:c.ot||null,remark:c.remark||undefined});
   }
   selAnchor={sid:t.rows[t.r0],day:t.cols[t.c0]};
   lastFocusedCell={sid:t.rows[t.r1],day:t.cols[t.c1]};
