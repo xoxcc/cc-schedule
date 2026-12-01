@@ -923,6 +923,9 @@ tr.section-drag-over td{border-top:3px solid var(--blue) !important}
       </button>
     </div>
     <input type="hidden" id="reqStatusFilter" value="pending">
+    <input type="hidden" id="reqTypeFilter" value="">
+    <!-- Type chips: All / Leave / Swap (counts follow the status tab above) -->
+    <div id="reqTypeBar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"></div>
     <div id="reqList"></div>
   </div>
 
@@ -7091,14 +7094,32 @@ async function renderRequestsTab(){
   }
 
   // Filter for current tab
-  const filtered=statusFilter==='pending'
+  const statusFiltered=statusFilter==='pending'
     ?allRequests.filter(r=>r.status==='pending'||r.status==='pending_peer'||r.status==='cancel_pending')
     :statusFilter?allRequests.filter(r=>r.status===statusFilter):allRequests;
 
+  // Split by request kind: Leave (time-off) / Swap (shift, OT and break swaps) / Other (shift changes)
+  const catOf=r=>r.type==='timeoff'?'leave':(['swap','ot_swap','ot_offer','break_swap'].includes(r.type)?'swap':'other');
+  const CATS=[['leave','📅 Leave'],['swap','⇄ Swap'],['other','🔁 Shift change']];
+  const catCount={leave:0,swap:0,other:0};
+  statusFiltered.forEach(r=>catCount[catOf(r)]++);
+  let typeFilter=document.getElementById('reqTypeFilter')?.value||'';
+  if(typeFilter&&!catCount[typeFilter]&&typeFilter!=='leave'&&typeFilter!=='swap') typeFilter='';
+  const bar=document.getElementById('reqTypeBar');
+  if(bar){
+    const chip=(val,label,n)=>{
+      const on=typeFilter===val;
+      return `<button onclick="setReqType('${val}')" style="font-size:12px;padding:5px 12px;border-radius:20px;cursor:pointer;border:1px solid ${on?'var(--blue)':'var(--border)'};background:${on?'var(--blue-bg,var(--surface2))':'transparent'};color:${on?'var(--blue)':'var(--text2)'};font-weight:${on?600:500}">${label} <span style="font-size:10px;opacity:.8;margin-left:3px">${n}</span></button>`;
+    };
+    bar.innerHTML=chip('','All',statusFiltered.length)
+      +CATS.filter(c=>c[0]!=='other'||catCount.other).map(c=>chip(c[0],c[1],catCount[c[0]])).join('');
+  }
+  const filtered=typeFilter?statusFiltered.filter(r=>catOf(r)===typeFilter):statusFiltered;
+
   if(!filtered.length){
     list.innerHTML=`<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px">
-      No ${statusFilter} requests found.<br>
-      <button class="btn" style="margin-top:10px" onclick="document.getElementById('reqStatusFilter').value='';renderRequestsTab()">Show all requests</button>
+      No ${statusFilter||''} ${typeFilter||''} requests found.<br>
+      <button class="btn" style="margin-top:10px" onclick="document.getElementById('reqStatusFilter').value='';document.getElementById('reqTypeFilter').value='';renderRequestsTab()">Show all requests</button>
     </div>`;
     return;
   }
@@ -7134,7 +7155,7 @@ async function renderRequestsTab(){
       </div>
       <div class="req-actions2"><span class="req-status-pill status-pending">PENDING</span>${act}</div>
     </div>`; };
-  list.innerHTML='<div class="req-list">'+filtered.map(r=>{
+  const _cardHtml=r=>{
     const _g=grpOf[r.id]; if(_g) return _g.ids[0]===r.id?grpCard(_g):'';
     const staff=staffList.find(x=>x.id===r.staff_id);
     const swStaff=staffList.find(x=>x.id===r.swap_with_staff_id);
@@ -7231,7 +7252,23 @@ async function renderRequestsTab(){
         ${actions}
       </div>
     </div>`;
-  }).join('')+'</div>';
+  };
+  // One chip selected -> flat list. "All" -> separate sections for Leave / Swap / Shift change.
+  if(typeFilter){
+    list.innerHTML='<div class="req-list">'+filtered.map(_cardHtml).join('')+'</div>';
+  } else {
+    list.innerHTML='<div class="req-list">'+CATS.map(c=>{
+      const items=filtered.filter(r=>catOf(r)===c[0]);
+      if(!items.length) return '';
+      return `<div style="font-size:12px;font-weight:600;color:var(--text2);letter-spacing:.3px;margin:14px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--border)">${c[1]} requests <span style="font-weight:400;color:var(--text3)">· ${items.length}</span></div>`
+        +items.map(_cardHtml).join('');
+    }).join('')+'</div>';
+  }
+}
+
+function setReqType(t){
+  const el=document.getElementById('reqTypeFilter'); if(el) el.value=t;
+  renderRequestsTab();
 }
 
 function setReqFilter(status){
