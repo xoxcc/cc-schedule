@@ -7944,9 +7944,10 @@ function adhAnalyse(s,d){
 let adhLast={};
 function adhCanFix(){ return currentProfile?.app_role==='admin'||canAssignShift()||canPower('verify_adherence'); }
 function adhFixToggle(fid){ const r=document.getElementById(fid); if(r) r.style.display=r.style.display==='none'?'':'none'; }
+const ADH_TOILET={id:'toilet',name:'Toilet',duration:5,icon:'🚻',color:'#0ea5e9'};
 function adhFixForm(r,e,fid){
   const inp="font-family:'DM Sans',sans-serif;font-size:12px;height:30px;padding:0 8px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)";
-  const brs=(breakRules||[]).filter(b=>!b.eaOnly);
+  const brs=[...(breakRules||[]).filter(b=>!b.eaOnly),ADH_TOILET];   // Toilet is only an adherence activity — it is not part of the planned break rules
   return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
     <div><div style="font-size:10px;color:var(--text3);margin-bottom:2px">What was it?</div>
       <select id="${fid}_t" style="${inp};min-width:170px">
@@ -7971,7 +7972,7 @@ async function adhFixSave(sid,day,fid){
   if(t.startsWith('tk:')){
     ({error}=await sb.rpc('sched_adh_add_task',{p_staff:sid,p_date:ds,p_type:t.slice(3),p_start:a,p_mins:B-A,p_note:fullNote}));
   } else {
-    const rule=(breakRules||[]).find(x=>x.id===t.slice(3))||{name:'Break',icon:'☕',color:'#808080'};
+    const rule=t==='br:toilet'?ADH_TOILET:((breakRules||[]).find(x=>x.id===t.slice(3))||{name:'Break',icon:'☕',color:'#808080'});
     const br={id:rule.id,name:rule.name,icon:rule.icon||'☕',color:rule.color||'#808080',start:a,end:b,startMins:A,endMins:B,duration:B-A,note:fullNote,verified:true};
     const key=sid+'_'+day+'_'+cy+'-'+(cm+1);
     ({error}=await sb.rpc('sched_adh_add_break',{p_key:key,p_break:br}));
