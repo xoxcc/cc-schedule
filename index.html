@@ -7239,7 +7239,7 @@ async function renderRequestsTab(){
       <div class="req-body2">
         <div class="req-name2">${r.requester_name||staff?.name||'—'}</div>
         <div class="req-detail">${detail}</div>
-        ${r.note&&r.type!=='ot_swap'&&r.type!=='ot_offer'?`<div style="font-size:11px;color:var(--text3);font-style:italic;margin-bottom:4px">"${r.note}"</div>`:''}
+        ${r.note&&r.type!=='ot_swap'&&r.type!=='ot_offer'?`<div style="font-size:11px;color:var(--text3);font-style:italic;margin-bottom:4px">"${String(r.note).replace(/\s*\[my:[^\]]*\]/,'')}"</div>`:''}
         <div class="req-meta">
           <span>${typeLabel}</span>
           <span>Submitted ${since}</span>
@@ -7592,10 +7592,18 @@ async function approveRequest(rid){
     const mk=rMonthOverride;
     const keyA=r.staff_id+'_'+r.day+'_'+mk;
     const keyB=r.swap_with_staff_id+'_'+r.day+'_'+mk;
-    const breaksA=breakOverrides[keyA]||getAutoBreaks(getS(r.staff_id,r.day,cm,cy));
-    const breaksB=breakOverrides[keyB]||getAutoBreaks(getS(r.swap_with_staff_id,r.day,cm,cy));
-    breakOverrides[keyA]=breaksB;
-    breakOverrides[keyB]=breaksA;
+    const _tk=/\[my:([^|\]]*)\|their:([^\]]*)\]/.exec(r.note||'');
+    const _a=breakOverrides[keyA], _b=breakOverrides[keyB];
+    const _ea=_tk&&Array.isArray(_a)?_a.find(x=>x.id===_tk[1]):null, _eb=_tk&&Array.isArray(_b)?_b.find(x=>x.id===_tk[2]):null;
+    if(_ea&&_eb){
+      // exchange only the two chosen breaks' time slots
+      ['start','end','startMins','endMins','duration'].forEach(f=>{ const t=_ea[f]; _ea[f]=_eb[f]; _eb[f]=t; });
+    } else {
+      const breaksA=breakOverrides[keyA]||getAutoBreaks(getS(r.staff_id,r.day,cm,cy));
+      const breaksB=breakOverrides[keyB]||getAutoBreaks(getS(r.swap_with_staff_id,r.day,cm,cy));
+      breakOverrides[keyA]=breaksB;
+      breakOverrides[keyB]=breaksA;
+    }
     await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
     toast('✓ Break swap approved — break times exchanged','ok');
 
@@ -11275,17 +11283,16 @@ function openBreakSwapRequest(){
     </select>
     <label>My break to swap</label>
     <select id="bswMyBreak" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
-      ${breakRules.map(br=>`<option value="${br.id}">${br.icon||''} ${br.name} (${br.duration}min)</option>`).join('')}
     </select>
     <label>Swap with colleague (${myRole} only)</label>
-    <select id="bswColleague" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
+    <select id="bswColleague" onchange="updateBreakSwapOptions()" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
       <option value="">— Select colleague —</option>
       ${sameRoleStaff.map(s=>`<option value="${s.id}">${s.name}</option>`).join('')}
     </select>
     <label>Their break to swap</label>
     <select id="bswTheirBreak" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
-      ${breakRules.map(br=>`<option value="${br.id}">${br.icon||''} ${br.name} (${br.duration}min)</option>`).join('')}
     </select>
+    <div id="bswHint" style="font-size:11px;color:var(--text3);margin:-2px 0 8px"></div>
     <label>Note <span style="font-weight:400;color:var(--text3)">(optional)</span></label>
     <input id="bswNote" placeholder="e.g. Prayer time conflict" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
     <div class="merr" id="bswErr"></div>
@@ -11295,6 +11302,26 @@ function openBreakSwapRequest(){
     <button class="btn btn-blue" onclick="submitBreakSwap()">Submit request</button>
   </div>`;
   document.getElementById('overlay').classList.add('open');
+  updateBreakSwapOptions();
+}
+
+// A person's PLANNED breaks for a day (what the Breaks tab shows: Lunch, Short Break, ...), earliest first
+function bswBreaksOf(sid,day){
+  const a=breakOverrides[sid+'_'+day+'_'+cy+'-'+(cm+1)];
+  return Array.isArray(a)?[...a].filter(b=>b&&b.id).sort((x,y)=>(x.startMins||0)-(y.startMins||0)):[];
+}
+function bswLabel(b){ return `${b.icon||''} ${b.name} · ${b.start||''}–${b.end||''} (${b.duration||''}min)`; }
+function updateBreakSwapOptions(){
+  const myId=currentProfile?.staff_id;
+  const day=parseInt(document.getElementById('bswDay')?.value||0);
+  const col=document.getElementById('bswColleague')?.value;
+  const mySel=document.getElementById('bswMyBreak'), thSel=document.getElementById('bswTheirBreak'), hint=document.getElementById('bswHint');
+  if(!mySel||!thSel) return;
+  const fill=(sel,list,emptyMsg)=>{ sel.innerHTML=list.length?list.map(b=>`<option value="${b.id}">${bswLabel(b)}</option>`).join(''):`<option value="">${emptyMsg}</option>`; };
+  fill(mySel,bswBreaksOf(myId,day),'— you have no planned break on this day —');
+  if(!col) thSel.innerHTML='<option value="">— select a colleague first —</option>';
+  else fill(thSel,bswBreaksOf(parseInt(col),day),'— they have no planned break on this day —');
+  if(hint) hint.textContent=bswBreaksOf(myId,day).length?'Only breaks already planned for the chosen day can be swapped.':'Breaks for this day have not been planned yet — ask your TL.';
 }
 
 async function submitBreakSwap(){
@@ -11306,12 +11333,15 @@ async function submitBreakSwap(){
   const note=document.getElementById('bswNote').value;
   const err=document.getElementById('bswErr');
   if(!colleague){err.textContent='Please select a colleague';return;}
+  if(!myBreak||!theirBreak){err.textContent='Both people need a planned break on this day to swap';return;}
+  const _mb=bswBreaksOf(myId,day).find(b=>b.id===myBreak), _tb=bswBreaksOf(parseInt(colleague),day).find(b=>b.id===theirBreak);
+  const _cn=(staffList.find(s=>s.id===parseInt(colleague))||{}).name||'colleague';
   err.textContent='Submitting…';
   const {error}=await sb.from('requests').insert({
     type:'break_swap', status:'pending_peer',
     requester_name:currentProfile?.display_name||'',
     staff_id:myId, month_key:cy+'-'+(cm+1), day,
-    note:`Break swap: my ${myBreak} ⇄ ${colleague}'s ${theirBreak}. ${note}`,
+    note:`Break swap: my ${_mb?_mb.name+' '+_mb.start+'–'+_mb.end:myBreak} ⇄ ${_cn}'s ${_tb?_tb.name+' '+_tb.start+'–'+_tb.end:theirBreak}. ${note} [my:${myBreak}|their:${theirBreak}]`,
     swap_with_staff_id:colleague
   });
   if(error){err.textContent=error.message;return;}
