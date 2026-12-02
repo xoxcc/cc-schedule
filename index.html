@@ -6546,8 +6546,10 @@ async function doDirectSwap(sid,day){
   if(n<0) return;
   if(withOT){
     const mk=cy+'-'+(cm+1), kA=sid+'_'+day+'_'+mk, kB=other+'_'+d2+'_'+mk;
-    const bA=breakOverrides[kA], bB=breakOverrides[kB];
-    if(bA||bB){ if(bB) breakOverrides[kA]=bB; else delete breakOverrides[kA]; if(bA) breakOverrides[kB]=bA; else delete breakOverrides[kB];
+    const _vk=a=>(a||[]).filter(b=>b&&b.verified), _nv=a=>(a||[]).filter(b=>!(b&&b.verified));   // verified Adherence entries stay with their own person
+    const vA=_vk(breakOverrides[kA]), vB=_vk(breakOverrides[kB]);
+    const bA=breakOverrides[kA]?_nv(breakOverrides[kA]):null, bB=breakOverrides[kB]?_nv(breakOverrides[kB]):null;
+    if(bA||bB||vA.length||vB.length){ const nA=[...(bB||[]),...vA], nB=[...(bA||[]),...vB]; if(nA.length) breakOverrides[kA]=nA; else delete breakOverrides[kA]; if(nB.length) breakOverrides[kB]=nB; else delete breakOverrides[kB];
       await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'}); }
   }
   toast(`Swapped ✓ ${nA.split(' ')[0]} (day ${day}) ↔ ${nB.split(' ')[0]} (day ${d2})`,'ok');
@@ -7593,14 +7595,17 @@ async function approveRequest(rid){
     const _tk=/\[my:([^|\]]*)\|their:([^\]]*)\]/.exec(r.note||'');
     const _a=breakOverrides[keyA], _b=breakOverrides[keyB];
     const _ea=_tk&&Array.isArray(_a)?_a.find(x=>x.id===_tk[1]):null, _eb=_tk&&Array.isArray(_b)?_b.find(x=>x.id===_tk[2]):null;
-    if(_ea&&_eb){
+    if(_ea&&_eb&&(_ea.verified||_eb.verified)){
+      toast('🔒 A verified Adherence break cannot be swapped — times left unchanged','err');
+    } else if(_ea&&_eb){
       // exchange only the two chosen breaks' time slots
       ['start','end','startMins','endMins','duration'].forEach(f=>{ const t=_ea[f]; _ea[f]=_eb[f]; _eb[f]=t; });
     } else {
+      const _v=a=>(a||[]).filter(b=>b&&b.verified), _n=a=>(a||[]).filter(b=>!(b&&b.verified));   // verified entries stay with their own person
       const breaksA=breakOverrides[keyA]||getAutoBreaks(getS(r.staff_id,r.day,cm,cy));
       const breaksB=breakOverrides[keyB]||getAutoBreaks(getS(r.swap_with_staff_id,r.day,cm,cy));
-      breakOverrides[keyA]=breaksB;
-      breakOverrides[keyB]=breaksA;
+      breakOverrides[keyA]=[..._n(breaksB),..._v(breaksA)];
+      breakOverrides[keyB]=[..._n(breaksA),..._v(breaksB)];
     }
     await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
     toast('✓ Break swap approved — break times exchanged','ok');
