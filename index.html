@@ -8033,24 +8033,12 @@ async function adhFixSave(sid,day,fid){
   adhDetail(sid);
 }
 
-// Entries added from Adherence (verified breaks + tasks) — listed under the activity table so they can be edited or deleted
-async function adhAddedLoad(sid,day){
-  const host=document.getElementById('adhAdded'); if(!host||!adhCanFix()) return;
-  const ds=ymdStr(cy,cm,day), key=sid+'_'+day+'_'+cy+'-'+(cm+1);
-  const brs=(breakOverrides[key]||[]).map((b,i)=>({b,i})).filter(x=>x.b&&x.b.verified);
-  let tks=[]; try{ const {data}=await sb.from('tasks').select('id,task_type,start_time,duration_mins,notes').eq('staff_id',sid).eq('date',ds).ilike('notes','%added from Adherence%'); tks=data||[]; }catch(_){}
-  if(!brs.length&&!tks.length){ host.innerHTML=''; return; }
-  const inp="font-family:'DM Sans',sans-serif;font-size:12px;height:28px;padding:0 6px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)";
-  const btn=(c,l,f)=>`<button onclick="${f}" style="font-size:11px;height:28px;padding:0 10px;border:0.5px solid var(--border2);border-radius:var(--r);background:var(--surface);color:${c};cursor:pointer">${l}</button>`;
-  const row=(id,label,a,b,note,save,del)=>`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:0.5px solid var(--border)">
-      <span style="min-width:120px;font-size:12px;font-weight:600">${label}</span>
-      <input type="time" id="adxA_${id}" value="${a}" style="${inp}"><span style="font-size:11px;color:var(--text3)">to</span><input type="time" id="adxB_${id}" value="${b}" style="${inp}">
-      ${btn('var(--blue)','💾 Save',save)}${btn('var(--red)','🗑 Delete',del)}
-      <span style="flex-basis:100%;font-size:10px;color:var(--text3)">${escHtml(note||'')}</span></div>`;
-  const h=[];
-  brs.forEach(({b,i})=>h.push(row('b'+i,`${b.icon||'☕'} ${escHtml(b.name||'Break')}`,b.start||minsToTime(b.startMins),b.end||minsToTime(b.endMins),b.note,`adhAddedSaveBreak('${sid}',${day},${i})`,`adhAddedDelBreak('${sid}',${day},${i})`)));
-  tks.forEach(k=>{ const a=toMin(k.start_time); h.push(row('t'+k.id,`📋 ${escHtml(k.task_type)}`,k.start_time,minsToTime(a+(k.duration_mins||0)),k.notes,`adhAddedSaveTask('${sid}',${day},${k.id})`,`adhAddedDelTask('${sid}',${day},${k.id})`)); });
-  host.innerHTML=`<div style="margin-top:12px;font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.05em">Added from Adherence — edit or delete</div><div style="margin-top:2px">${h.join('')}</div>`;
+// Entry added from Adherence that overlaps an activity row (verified break or Adherence-added task) — lets it be edited/deleted in place
+function adhOwnEntry(sid,day,a,b){
+  const key=sid+'_'+day+'_'+cy+'-'+(cm+1); let best=null, bo=0;
+  (breakOverrides[key]||[]).forEach((x,i)=>{ if(!x||!x.verified) return; const o=Math.min(b,x.endMins)-Math.max(a,x.startMins); if(o>bo){ bo=o; best={k:'b',id:'b'+i,i,a:x.startMins,b:x.endMins}; } });
+  (adhTasksMap[sid+'_'+ymdStr(cy,cm,day)]||[]).forEach(x=>{ if(!/added from Adherence/.test(x.notes||'')) return; const s=toMin(x.start_time), e=s+(x.duration_mins||0), o=Math.min(b,e)-Math.max(a,s); if(o>bo){ bo=o; best={k:'t',id:'t'+x.id,tid:x.id,a:s,b:e}; } });
+  return best;
 }
 function escHtml(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 async function adhAddedPersistBreaks(){
@@ -8120,10 +8108,13 @@ function adhDetail(sid){
       const c=e.t==='in'?'#22c55e':e.ob?'#8b5cf6':e.pl?'#94a3b8':'#ef4444';
       const fixable=adhCanFix()&&e.t==='away'&&!e.pl&&!e.ob&&e.b-e.a>=1&&e.why!=='no log-in'&&e.why!=='OT not worked';
       const fid='adhfx'+e.a;
+      const own=(adhCanFix()&&e.t==='away'&&e.pl&&!e.ob)?adhOwnEntry(r.s.id,r.day,e.a,e.b):null;
       return `<tr style="border-bottom:0.5px solid var(--border)"><td style="padding:5px 8px;white-space:nowrap"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${c};margin-right:6px"></span>${hm(e.a)} – ${hm(e.b)}</td>
         <td style="padding:5px 8px;text-align:right;font-weight:600;white-space:nowrap">${dur(e.b-e.a)}</td>
         <td style="padding:5px 8px;color:${e.t==='in'||e.pl?'var(--text2)':e.ob?'#8b5cf6':'var(--red)'}">${e.t==='in'?'Logged in to queue':e.ob?'Off queue · on outbound call':'Away · '+e.why}${e.ap?(e.ap.none?` <span style="display:inline-block;margin-left:6px;padding:0 7px;border-radius:20px;font-size:10px;background:var(--amber-bg);color:var(--amber);border:0.5px solid var(--amber-bd)">app: no record</span>`:` <span style="display:inline-block;margin-left:6px;padding:0 7px;border-radius:20px;font-size:10px;background:${AS_BY[e.ap.st].color}22;color:var(--text);border:0.5px solid ${AS_BY[e.ap.st].color}">${AS_BY[e.ap.st].icon} app: ${e.ap.st.split(' (')[0]} ${hm(Math.round(e.ap.a))}–${hm(Math.round(e.ap.b))}</span>`):''}
+          ${own?`<span style="float:right;white-space:nowrap"><button title="Edit" onclick="adhFixToggle('adxrow_${own.id}')" style="font-size:11px;padding:1px 7px;border:0.5px solid var(--border2);border-radius:20px;background:var(--surface);cursor:pointer">✎</button> <button title="Delete" onclick="${own.k==='b'?`adhAddedDelBreak('${r.s.id}',${r.day},${own.i})`:`adhAddedDelTask('${r.s.id}',${r.day},${own.tid})`}" style="font-size:11px;padding:1px 7px;border:0.5px solid var(--border2);border-radius:20px;background:var(--surface);color:var(--red);cursor:pointer">🗑</button></span>`:''}
           ${fixable?`<button onclick="adhFixToggle('${fid}')" style="float:right;font-size:10px;padding:1px 8px;border:0.5px solid var(--blue-bd);border-radius:20px;background:var(--blue-bg);color:var(--blue);cursor:pointer">＋ Add task / break</button>`:''}</td></tr>
+        ${own?`<tr id="adxrow_${own.id}" style="display:none;background:var(--surface2)"><td colspan="3" style="padding:6px 10px"><span style="font-size:11px;color:var(--text3)">From</span> <input type="time" id="adxA_${own.id}" value="${minsToTime(own.a)}" style="height:28px;font-size:12px"> <span style="font-size:11px;color:var(--text3)">to</span> <input type="time" id="adxB_${own.id}" value="${minsToTime(own.b)}" style="height:28px;font-size:12px"> <button class="btn btn-blue" style="height:28px" onclick="${own.k==='b'?`adhAddedSaveBreak('${r.s.id}',${r.day},${own.i})`:`adhAddedSaveTask('${r.s.id}',${r.day},${own.tid})`}">💾 Save</button></td></tr>`:''}
         ${fixable?`<tr id="${fid}" style="display:none;background:var(--surface2)"><td colspan="3" style="padding:8px 10px">${adhFixForm(r,e,fid)}</td></tr>`:''}`;}).join('');
     const pos=x=>Math.max(0,Math.min(100,(x-480)/840*100)), wid=(a,b)=>Math.max(0,(Math.min(b,1320)-Math.max(a,480))/840*100);
     const col=w=>w.kind==='ot'?'#f59e0b':sd?.color||'#3b82f6';
@@ -8166,11 +8157,10 @@ function adhDetail(sid){
   }
   box.innerHTML=`<h3>🎯 ${r.s.name}</h3>
     <div class="msub">${dn}, ${r.day} ${MONTHS[cm]} ${cy} · ${r.s.staff_role||''}${r.s.cx?' · ext '+r.s.cx:''}${r.cap&&r.cap<1440?` · data up to ${minsToTime(r.cap)}`:''}</div>
-    ${body}<div id="adhAdded"></div>
+    ${body}
     <div class="mbtns">${_back?`<button class="btn" onclick="adhPersonMonth('${_back}')">‹ Back to ${MONTHS[cm]}</button>`:''}<button class="btn" onclick="closeModal()">Close</button></div>`;
   box.dataset.wide='1'; box.style.width='min(760px,96vw)'; box.style.maxWidth='760px';
   document.getElementById('overlay').classList.add('open');
-  if(r.status==='ok') adhAddedLoad(sid,r.day);
 }
 function adhIsVerifier(){ return currentProfile?.app_role==='admin'||['Senior Manager','Assistant Manager','Team Leader','Supervisor','Manager'].includes(currentProfile?.staff_role||'')||canAssignShift()||canPower('verify_adherence'); }
 function adhPeople(){
