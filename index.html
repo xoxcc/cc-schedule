@@ -8033,6 +8033,55 @@ async function adhFixSave(sid,day,fid){
   adhDetail(sid);
 }
 
+// Entries added from Adherence (verified breaks + tasks) — listed under the activity table so they can be edited or deleted
+async function adhAddedLoad(sid,day){
+  const host=document.getElementById('adhAdded'); if(!host||!adhCanFix()) return;
+  const ds=ymdStr(cy,cm,day), key=sid+'_'+day+'_'+cy+'-'+(cm+1);
+  const brs=(breakOverrides[key]||[]).map((b,i)=>({b,i})).filter(x=>x.b&&x.b.verified);
+  let tks=[]; try{ const {data}=await sb.from('tasks').select('id,task_type,start_time,duration_mins,notes').eq('staff_id',sid).eq('date',ds).ilike('notes','%added from Adherence%'); tks=data||[]; }catch(_){}
+  if(!brs.length&&!tks.length){ host.innerHTML=''; return; }
+  const inp="font-family:'DM Sans',sans-serif;font-size:12px;height:28px;padding:0 6px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)";
+  const btn=(c,l,f)=>`<button onclick="${f}" style="font-size:11px;height:28px;padding:0 10px;border:0.5px solid var(--border2);border-radius:var(--r);background:var(--surface);color:${c};cursor:pointer">${l}</button>`;
+  const row=(id,label,a,b,note,save,del)=>`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:0.5px solid var(--border)">
+      <span style="min-width:120px;font-size:12px;font-weight:600">${label}</span>
+      <input type="time" id="adxA_${id}" value="${a}" style="${inp}"><span style="font-size:11px;color:var(--text3)">to</span><input type="time" id="adxB_${id}" value="${b}" style="${inp}">
+      ${btn('var(--blue)','💾 Save',save)}${btn('var(--red)','🗑 Delete',del)}
+      <span style="flex-basis:100%;font-size:10px;color:var(--text3)">${escHtml(note||'')}</span></div>`;
+  const h=[];
+  brs.forEach(({b,i})=>h.push(row('b'+i,`${b.icon||'☕'} ${escHtml(b.name||'Break')}`,b.start||minsToTime(b.startMins),b.end||minsToTime(b.endMins),b.note,`adhAddedSaveBreak('${sid}',${day},${i})`,`adhAddedDelBreak('${sid}',${day},${i})`)));
+  tks.forEach(k=>{ const a=toMin(k.start_time); h.push(row('t'+k.id,`📋 ${escHtml(k.task_type)}`,k.start_time,minsToTime(a+(k.duration_mins||0)),k.notes,`adhAddedSaveTask('${sid}',${day},${k.id})`,`adhAddedDelTask('${sid}',${day},${k.id})`)); });
+  host.innerHTML=`<div style="margin-top:12px;font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.05em">Added from Adherence — edit or delete</div><div style="margin-top:2px">${h.join('')}</div>`;
+}
+function escHtml(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+async function adhAddedPersistBreaks(){
+  await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
+  await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+}
+async function adhAddedDone(sid,msg){ toast(msg,'ok'); adhTaskRange=null; await renderAdherence(); adhDetail(sid); }
+async function adhAddedSaveBreak(sid,day,i){
+  const key=sid+'_'+day+'_'+cy+'-'+(cm+1), b=(breakOverrides[key]||[])[i]; if(!b) return;
+  const a=document.getElementById('adxA_b'+i).value, e=document.getElementById('adxB_b'+i).value, A=toMin(a), B=toMin(e);
+  if(!a||!e||B<=A){ toast('End time must be after start time','err'); return; }
+  Object.assign(b,{start:a,end:e,startMins:A,endMins:B,duration:B-A});
+  await adhAddedPersistBreaks(); await adhAddedDone(sid,'Saved ✓');
+}
+async function adhAddedDelBreak(sid,day,i){
+  const key=sid+'_'+day+'_'+cy+'-'+(cm+1); const arr=breakOverrides[key]||[]; if(!arr[i]) return;
+  if(!confirm('Delete this entry added from Adherence?')) return;
+  arr.splice(i,1); if(!arr.length) delete breakOverrides[key];
+  await adhAddedPersistBreaks(); await adhAddedDone(sid,'Deleted ✓');
+}
+async function adhAddedSaveTask(sid,day,id){
+  const a=document.getElementById('adxA_t'+id).value, e=document.getElementById('adxB_t'+id).value, A=toMin(a), B=toMin(e);
+  if(!a||!e||B<=A){ toast('End time must be after start time','err'); return; }
+  const {error}=await sb.from('tasks').update({start_time:a,duration_mins:B-A}).eq('id',id);
+  if(error){ toast(error.message,'err'); return; } await adhAddedDone(sid,'Saved ✓');
+}
+async function adhAddedDelTask(sid,day,id){
+  if(!confirm('Delete this entry added from Adherence?')) return;
+  const {error}=await sb.from('tasks').delete().eq('id',id);
+  if(error){ toast(error.message,'err'); return; } await adhAddedDone(sid,'Deleted ✓');
+}
 function adhDetail(sid){
   const r=adhLast[sid]; if(!r) return;
   { const dsx=ymdStr(cy,cm,r.day); if(!_adhApp[dsx]&&!adhDetail._wait){ adhDetail._wait=true; adhAppFetch(dsx).then(()=>{ adhDetail._wait=false; adhDetail(sid); }); return; } }
@@ -8117,10 +8166,11 @@ function adhDetail(sid){
   }
   box.innerHTML=`<h3>🎯 ${r.s.name}</h3>
     <div class="msub">${dn}, ${r.day} ${MONTHS[cm]} ${cy} · ${r.s.staff_role||''}${r.s.cx?' · ext '+r.s.cx:''}${r.cap&&r.cap<1440?` · data up to ${minsToTime(r.cap)}`:''}</div>
-    ${body}
+    ${body}<div id="adhAdded"></div>
     <div class="mbtns">${_back?`<button class="btn" onclick="adhPersonMonth('${_back}')">‹ Back to ${MONTHS[cm]}</button>`:''}<button class="btn" onclick="closeModal()">Close</button></div>`;
   box.dataset.wide='1'; box.style.width='min(760px,96vw)'; box.style.maxWidth='760px';
   document.getElementById('overlay').classList.add('open');
+  if(r.status==='ok') adhAddedLoad(sid,r.day);
 }
 function adhIsVerifier(){ return currentProfile?.app_role==='admin'||['Senior Manager','Assistant Manager','Team Leader','Supervisor','Manager'].includes(currentProfile?.staff_role||'')||canAssignShift()||canPower('verify_adherence'); }
 function adhPeople(){
