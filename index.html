@@ -9677,6 +9677,7 @@ async function saveBreakOverride(staffId,day,count){
     const {skip,...b}=br;
     return{...b,start,end,startMins:sh2*60+sm,endMins:eh*60+em,auto:br.auto&&!changed&&!anySkip};   // a skip makes the plan manual, so auto re-planning keeps it
   }).filter(Boolean);
+  { (breakOverrides[key]||[]).filter(b=>b&&b.verified&&!overrides.some(o=>o.verified&&o.id===b.id&&o.startMins===b.startMins)).forEach(b=>overrides.push(b)); }   // verified Adherence entries cannot be removed or skipped
   breakOverrides[key]=brStamp(overrides);
   // Persist to Supabase — also write timestamp so staff clients auto-reload
   await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
@@ -9716,10 +9717,10 @@ async function saveBreakOverride(staffId,day,count){
 async function resetBreakOverride(staffId,day){
   const key=staffId+'_'+day+'_'+cy+'-'+(cm+1);
   { const lo=brLockOwner(key); if(lo){ toast('🔒 Assigned by '+lo+' — not changed','err'); return; } }
-  delete breakOverrides[key];
+  { const keep=(breakOverrides[key]||[]).filter(b=>b&&b.verified); if(keep.length) breakOverrides[key]=keep; else delete breakOverrides[key]; }
   await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
   await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
-  toast('Reset to auto-assigned breaks','ok');
+  toast((breakOverrides[key]||[]).length?'Reset — verified Adherence entries were kept':'Reset to auto-assigned breaks','ok');
   closeModal();
   renderBreaksTab();
 }
@@ -10077,6 +10078,7 @@ function brCanOverride(){ return currentProfile?.app_role==='admin'||['Senior Ma
 function brLockOwner(key){ const a=breakOverrides[key]; if(!Array.isArray(a)||!a.length) return null; if(brCanOverride()) return null;
   const b=a.find(x=>x&&x.by); if(!b) return 'an earlier assignment (ask a manager)';
   if(String(b.by)===brOwnerMe()) return null; return b.byName||'another TL'; }
+const brHasVerified=key=>Array.isArray(breakOverrides[key])&&breakOverrides[key].some(b=>b&&b.verified);   // a break recorded from Adherence is a verified record — never auto-replaced or deleted
 function brOwnerOf(key){ const a=breakOverrides[key]; if(!Array.isArray(a)||!a.length) return null; const b=a.find(x=>x&&x.by); return b?(b.byName||'a TL'):'Earlier (no name)'; }
 function brStamp(arr){ const me=brOwnerMe(), nm=currentProfile?.display_name||currentProfile?.username||''; return arr.map(b=>({...b,by:me,byName:nm})); }
 function brToPlan(arr){ return arr.map(b=>({k:brIsShort(b)?'short':(b.eaOnly?'ea':((/meal|lunch/i.test(b.name||'')||(b.duration||0)>=60)?'meal':'ea')),st:b.startMins,dur:b.endMins-b.startMins})); }
@@ -10096,7 +10098,8 @@ function planBreaksForDay(day){
       if(clear.length) opts=clear; else warnings.push(`${s.name}: a break overlaps their task`);
     }
     const lockKey=s.id+'_'+day+'_'+cy+'-'+(cm+1), lk=brLockOwner(lockKey);
-    people.push({s,sh,win,opts,offs,fixed:!!lk,plan:lk?brToPlan(breakOverrides[lockKey]):undefined});
+    const vf=brHasVerified(lockKey);
+    people.push({s,sh,win,opts,offs,fixed:!!lk||vf,plan:(lk||vf)?brToPlan(breakOverrides[lockKey]):undefined});
   });
   // Headcount per 10-min slot — per Coverage group (role) and in total (incl. contiguous OT; QA support adds to total)
   const grpOf=p=>p.s.staff_role||'Agent';
