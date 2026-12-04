@@ -1459,6 +1459,19 @@ let breakRules=[
 // Break overrides per staff per day: key = staffId_day_monthKey
 let breakOverrides={};
 let breakOverridesLoaded=false;
+let breakOverridesBase={};   // last copy known to be in the database
+// Save only the breaks that changed since the last load/save. The server function merges them
+// into the shared record, so two TLs saving at the same time no longer overwrite each other,
+// and TLs/AMs can save breaks without full admin rights on app settings.
+async function persistBreaks(){
+  const set={}, del=[];
+  Object.keys(breakOverrides).forEach(k=>{ if(JSON.stringify(breakOverrides[k])!==JSON.stringify(breakOverridesBase[k])) set[k]=breakOverrides[k]; });
+  Object.keys(breakOverridesBase).forEach(k=>{ if(!(k in breakOverrides)) del.push(k); });
+  if(!Object.keys(set).length&&!del.length) return {error:null};
+  const {error}=await sb.rpc('save_break_overrides',{p_set:set,p_del:del});
+  if(!error){ Object.keys(set).forEach(k=>{ breakOverridesBase[k]=JSON.parse(JSON.stringify(set[k])); }); del.forEach(k=>{ delete breakOverridesBase[k]; }); }
+  return {error};
+}
 let publishedDays={}; // key: 'YYYY-M-D', value: true — published individual days
 const TEAMS=[]; // populated from Supabase app_settings
 const STAFF_ROLES=[]; // populated from Supabase app_settings
@@ -3013,9 +3026,9 @@ async function runBreakReplan(){
     done.push(d);
   });
   if(done.length){
-    const {error}=await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
+    const {error}=await persistBreaks();
     if(error){ toast('Breaks not re-planned: '+error.message,'err'); return; }
-    await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+    
     toast(`☕ Breaks re-planned for ${done.map(d=>d+' '+MONTHS[cm].slice(0,3)).join(', ')}`,'ok');
     if(currentTab==='breaks') renderBreaksTab();
     if(currentTab==='coverage') renderCoverage();
@@ -6550,7 +6563,7 @@ async function doDirectSwap(sid,day){
     const vA=_vk(breakOverrides[kA]), vB=_vk(breakOverrides[kB]);
     const bA=breakOverrides[kA]?_nv(breakOverrides[kA]):null, bB=breakOverrides[kB]?_nv(breakOverrides[kB]):null;
     if(bA||bB||vA.length||vB.length){ const nA=[...(bB||[]),...vA], nB=[...(bA||[]),...vB]; if(nA.length) breakOverrides[kA]=nA; else delete breakOverrides[kA]; if(nB.length) breakOverrides[kB]=nB; else delete breakOverrides[kB];
-      await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'}); }
+      { const {error:_be}=await persistBreaks(); if(_be){ toast('Breaks not saved: '+_be.message,'err'); await loadBreakOverrides(); } } }
   }
   toast(`Swapped ✓ ${nA.split(' ')[0]} (day ${day}) ↔ ${nB.split(' ')[0]} (day ${d2})`,'ok');
   closeModal();
@@ -7607,7 +7620,7 @@ async function approveRequest(rid){
       breakOverrides[keyA]=[..._n(breaksB),..._v(breaksA)];
       breakOverrides[keyB]=[..._n(breaksA),..._v(breaksB)];
     }
-    await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
+    { const {error:_be}=await persistBreaks(); if(_be){ toast('Breaks not saved: '+_be.message,'err'); await loadBreakOverrides(); } }
     toast('✓ Break swap approved — break times exchanged','ok');
 
   } else {
@@ -8042,8 +8055,8 @@ function adhOwnEntry(sid,day,a,b){
 }
 function escHtml(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 async function adhAddedPersistBreaks(){
-  await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
-  await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+  { const {error:_be}=await persistBreaks(); if(_be){ toast('Breaks not saved: '+_be.message,'err'); await loadBreakOverrides(); } }
+  
 }
 async function adhAddedDone(sid,msg){ toast(msg,'ok'); adhTaskRange=null; await renderAdherence(); adhDetail(sid); }
 async function adhAddedSaveBreak(sid,day,i){
@@ -9724,9 +9737,8 @@ async function saveBreakOverride(staffId,day,count){
   }).filter(Boolean);
   { (breakOverrides[key]||[]).filter(b=>b&&b.verified&&!overrides.some(o=>o.verified&&o.id===b.id&&o.startMins===b.startMins)).forEach(b=>overrides.push(b)); }   // verified Adherence entries cannot be removed or skipped
   breakOverrides[key]=brStamp(overrides);
-  // Persist to Supabase — also write timestamp so staff clients auto-reload
-  await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
-  await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+  // Persist only the changed breaks (server merges them and stamps last_breaks_updated_at)
+  { const {error}=await persistBreaks(); if(error){ toast('Breaks NOT saved: '+error.message,'err'); await loadBreakOverrides(); renderBreaksTab(); return; } }
   toast('Break times saved ✓','ok');
   closeModal();
   // Show swap break button for staff with swap_breaks permission
@@ -9763,8 +9775,7 @@ async function resetBreakOverride(staffId,day){
   const key=staffId+'_'+day+'_'+cy+'-'+(cm+1);
   { const lo=brLockOwner(key); if(lo){ toast('🔒 Assigned by '+lo+' — not changed','err'); return; } }
   { const keep=(breakOverrides[key]||[]).filter(b=>b&&b.verified); if(keep.length) breakOverrides[key]=keep; else delete breakOverrides[key]; }
-  await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
-  await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+  { const {error}=await persistBreaks(); if(error){ toast('Reset NOT saved: '+error.message,'err'); await loadBreakOverrides(); renderBreaksTab(); return; } }
   toast((breakOverrides[key]||[]).length?'Reset — verified Adherence entries were kept':'Reset to auto-assigned breaks','ok');
   closeModal();
   renderBreaksTab();
@@ -9774,6 +9785,7 @@ async function loadBreakOverrides(){
   try{
     const {data}=await sb.from('app_settings').select('value').eq('key','break_overrides').single();
     if(data?.value) breakOverrides=JSON.parse(data.value);
+    breakOverridesBase=JSON.parse(JSON.stringify(breakOverrides));
   }catch(e){console.warn('loadBreakOverrides:',e);}
   breakOverridesLoaded=true;
 }
@@ -10227,9 +10239,9 @@ async function autoAssignBreaks(scope){
     if(r.tight&&r.tight.length) tightDays.push({d,t:r.tight});
   });
   if(!n){toast(lockedN?`All ${lockedN} are already assigned by another TL — nothing to change`:'No inbound staff on shift to assign','err');return;}
-  const {error}=await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
+  const {error}=await persistBreaks();
   if(error){toast('Save failed: '+error.message,'err');return;}
-  await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+  
   const hh=h=>String(h).padStart(2,'0')+':00';
   let wi='';
   if(needKnown){
@@ -10255,9 +10267,9 @@ async function clearBreaksDay(){
   if(!keys.length){ toast(`No breaks assigned on ${d} ${MONTHS[cm].slice(0,3)}`,'ok'); return; }
   if(!confirm(`Remove all breaks on ${d} ${MONTHS[cm]} for ${keys.length} staff?`)) return;
   const backup={}; keys.forEach(k=>{ backup[k]=breakOverrides[k]; delete breakOverrides[k]; });
-  const {error}=await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
+  const {error}=await persistBreaks();
   if(error){ Object.assign(breakOverrides,backup); toast('Could not clear: '+error.message,'err'); return; }
-  await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+  
   window._lastBreakClear={backup,d};
   renderBreaksTab();
   toastAction(`🗑 Breaks cleared for ${d} ${MONTHS[cm].slice(0,3)} (${keys.length} staff)`,'Undo',undoClearBreaks);
@@ -10265,9 +10277,9 @@ async function clearBreaksDay(){
 async function undoClearBreaks(){
   const u=window._lastBreakClear; if(!u) return;
   Object.assign(breakOverrides,u.backup); window._lastBreakClear=null;
-  const {error}=await sb.from('app_settings').upsert({key:'break_overrides',value:JSON.stringify(breakOverrides)},{onConflict:'key'});
+  const {error}=await persistBreaks();
   if(error){ toast('Undo failed: '+error.message,'err'); return; }
-  await sb.from('app_settings').upsert({key:'last_breaks_updated_at',value:new Date().toISOString()},{onConflict:'key'});
+  
   renderBreaksTab(); toast(`Breaks restored for ${u.d} ${MONTHS[cm].slice(0,3)} ✓`,'ok');
 }
 function toastAction(msg,label,fn){
