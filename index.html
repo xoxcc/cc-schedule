@@ -8805,7 +8805,20 @@ async function saveCallTarget(){
 
 function savedBreaksOn(sid,vd){ if(hiddenDay(vd.day,vd.month,vd.year)) return []; return breakOverrides[sid+'_'+vd.day+'_'+vd.year+'-'+(vd.month+1)]||[]; }
 
+// Floor start dates (app_settings.floor_start_dates): New Agents count in Inbound coverage from their floor start date
+let floorStart=null;
+function loadFloorStart(){
+  if(floorStart!==null) return;
+  floorStart={};
+  sb.from('app_settings').select('value').eq('key','floor_start_dates').maybeSingle().then(({data})=>{
+    try{ floorStart=JSON.parse((data&&data.value)||'{}')||{}; }catch(e){ floorStart={}; }
+    renderCoverage();
+  }).catch(()=>{});
+}
+const _fsDate=(y,m,d)=>y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+const _fsHas=s=>/^\d{4}-\d{2}-\d{2}$/.test((floorStart&&floorStart[s.id])||'');
 function renderCoverage(){
+  loadFloorStart();
   const grid=document.getElementById('coverageGrid');
   const legend=document.getElementById('covLegend');
   if(!grid) return;
@@ -8877,7 +8890,7 @@ function renderCoverage(){
 
   positions.forEach(pos=>{
     const isLCrow=pos==='Livechat';
-    const posStaff=isLCrow?lcStaff:staffList.filter(s=>s.staff_role===pos);
+    const posStaff=isLCrow?lcStaff:staffList.filter(s=>s.staff_role===pos||(pos==='Inbound Agent'&&s.staff_role==='New Agent'&&_fsHas(s)));
     if(!posStaff.length) return;
 
     // Position header row
@@ -8903,6 +8916,7 @@ function renderCoverage(){
           onBreak.push(uname(s)+' — '+brs.map(b=>(b.icon||'☕')+' '+b.start+'–'+b.end).join(', '));
         };
         posStaff.forEach(s=>{
+          if(s.staff_role==='New Agent'&&!isLCrow&&_fsDate(vd.year,vd.month,vd.day)<floorStart[s.id]) return;   // still training: not counted before floor start
           const sh=getS(s.id,vd.day,vd.month,vd.year);
           const otObj=getOT(s.id,vd.day);
           const lc=isLCShift(sh);
