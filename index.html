@@ -8907,6 +8907,10 @@ function renderCoverage(){
         const working=[];
         const lent=[];   // own staff moved to another queue this hour
         const uname=s=>appUsersList.find(u=>u.staff_id===s.id)?.username||s.name;
+        // OT marker: shown when this hour falls inside the person's OT window
+        const otTag=sid=>{ const o=getOT(sid,vd.day); if(!o||!o.start||!o.end) return '';
+          const a=parseInt(o.start), e=parseInt(o.end), inOT=e>a?(hour>=a&&hour<e):(hour>=a||hour<e);
+          return inOT?' ⏱ OT '+o.start+'–'+o.end:''; };
         const brSlots=[0,0,0,0,0,0];  // staff on break in each 10-min slot of this hour
         const onBreak=[];
         const trackBreak=s=>{ if(!covAfterBreaks) return;
@@ -8929,7 +8933,7 @@ function renderCoverage(){
             const tl=x=>(TASK_TYPES.find(y=>y.code===x.t.task_type)?.icon||'📋')+' '+x.t.task_type+' '+fmtHM(x.a)+'–'+fmtHM(x.b);
             if(offs.reduce((n,x)=>n+x.ov,0)>=30){ lent.push(uname(s)+' → '+offs.map(tl).join(', ')); return; }
             count++;
-            working.push(uname(s));
+            working.push(uname(s)+otTag(s.id));
             trackBreak(s);
             if(offs.length&&covAfterBreaks){   // short task inside the hour: treat like a break
               for(let j=0;j<6;j++){ const t=hour*60+j*10; if(offs.some(x=>t>=x.a&&t<x.b)) brSlots[j]++; }
@@ -8943,7 +8947,7 @@ function renderCoverage(){
           if(isLCrow&&isLCShift(getS(s.id,vd.day,vd.month,vd.year))) return;   // already counted on their Livechat shift
           if(coverRoleAt(s.id,vd.year,vd.month,vd.day,hour)===pos){
             count++;
-            working.push(uname(s)+' 🎧 ('+(s.staff_role||'support')+')');
+            working.push(uname(s)+' 🎧 ('+(s.staff_role||'support')+')'+otTag(s.id));
             trackBreak(s);
           }
         });
