@@ -8916,7 +8916,7 @@ function renderCoverage(){
           onBreak.push(uname(s)+' — '+brs.map(b=>(b.icon||'☕')+' '+b.start+'–'+b.end).join(', '));
         };
         posStaff.forEach(s=>{
-          if(s.staff_role==='New Agent'&&!isLCrow&&_fsDate(vd.year,vd.month,vd.day)<floorStart[s.id]) return;   // still training: not counted before floor start
+          if(!isLCrow&&_fsHas(s)&&_fsDate(vd.year,vd.month,vd.day)<floorStart[s.id]) return;   // still training: not counted before floor start
           const sh=getS(s.id,vd.day,vd.month,vd.year);
           const otObj=getOT(s.id,vd.day);
           const lc=isLCShift(sh);
