@@ -12000,7 +12000,8 @@ async function renderLeaveBalance(staff, container){
   const elTaken=countLeaveTaken(staff.id,['EL'],alYear.start,alYear.end);
   const alUsed=alTaken+elTaken+(+staff.al_used_before||0);
   const alEnt=alEntitlementOf(staff);
-  const alBal=alEnt-alUsed;
+  const alBf=+staff.al_bf||0, alAdj=+staff.al_adj||0;
+  const alBal=alBf+alEnt+alAdj-alUsed;
 
   // MC: calendar year
   const mcTaken=countLeaveTaken(staff.id,['MC'],mcYear.start,mcYear.end);
@@ -12045,23 +12046,26 @@ async function renderLeaveBalance(staff, container){
         </div>
         <!-- Progress bar -->
         <div style="height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;margin-bottom:8px">
-          <div style="height:100%;background:${alBal<3?'var(--red)':alBal<5?'var(--amber)':'var(--green)'};width:${Math.max(0,Math.min(100,alBal/(alEnt||1)*100)).toFixed(0)}%;transition:width .3s"></div>
+          <div style="height:100%;background:${alBal<3?'var(--red)':alBal<5?'var(--amber)':'var(--green)'};width:${Math.max(0,Math.min(100,alBal/((alBf+alEnt+alAdj)||1)*100)).toFixed(0)}%;transition:width .3s"></div>
         </div>
         <!-- Breakdown -->
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">
           <div style="text-align:center;padding:6px;background:var(--surface2);border-radius:var(--r)">
-          <div style="font-size:13px;font-weight:500;color:var(--text)">${alEnt} days</div>
-          <div style="font-size:10px;color:var(--text3)">${(()=>{ if(staff.position_status==='Contract'&&staff.contract_end){ const c=contractAL(staff); return 'Earned of '+c.total+(c.next?' · +'+c.next.amt+' on '+c.next.date.toLocaleDateString('en-GB',{day:'numeric',month:'short'}):''); } return 'Entitlement'; })()}</div>
-        </div>
-        <div onclick="showLeaveDates('${staff.id}','AL')" style="text-align:center;padding:6px;background:var(--surface2);border-radius:var(--r);cursor:pointer;border:1px solid transparent" onmouseover="this.style.borderColor='var(--amber)'" onmouseout="this.style.borderColor='transparent'">
-          <div style="font-size:13px;font-weight:500;color:var(--amber)">${alTaken.toFixed(1)} days</div>
-          <div style="font-size:10px;color:var(--text3)">AL taken 👆</div>
-        </div>
-        <div onclick="showLeaveDates('${staff.id}','EL')" style="text-align:center;padding:6px;background:var(--surface2);border-radius:var(--r);cursor:pointer;border:1px solid transparent" onmouseover="this.style.borderColor='var(--amber)'" onmouseout="this.style.borderColor='transparent'">
-          <div style="font-size:13px;font-weight:500;color:var(--amber)">${elTaken.toFixed(1)} days</div>
-          <div style="font-size:10px;color:var(--text3)">EL taken 👆</div>
-        </div>
-
+            <div style="font-size:13px;font-weight:500;color:var(--text)">${alBf.toFixed(1)} days</div>
+            <div style="font-size:10px;color:var(--text3)">Opening balance (BF)</div>
+          </div>
+          <div style="text-align:center;padding:6px;background:var(--surface2);border-radius:var(--r)">
+            <div style="font-size:13px;font-weight:500;color:var(--text)">${alEnt} days</div>
+            <div style="font-size:10px;color:var(--text3)">${(()=>{ const adjTxt=alAdj?' · adj '+(alAdj>0?'+':'')+alAdj:''; if(staff.position_status==='Contract'&&staff.contract_end){ const c=contractAL(staff); return 'Entitlement this year · earned of '+c.total+adjTxt+(c.next?' · +'+c.next.amt+' on '+c.next.date.toLocaleDateString('en-GB',{day:'numeric',month:'short'}):''); } return 'Entitlement this year'+adjTxt; })()}</div>
+          </div>
+          <div onclick="showLeaveDates('${staff.id}','AL')" style="text-align:center;padding:6px;background:var(--surface2);border-radius:var(--r);cursor:pointer;border:1px solid transparent" onmouseover="this.style.borderColor='var(--amber)'" onmouseout="this.style.borderColor='transparent'" title="AL ${alTaken.toFixed(1)} · EL ${elTaken.toFixed(1)} · before the app ${(+staff.al_used_before||0).toFixed(1)}">
+            <div style="font-size:13px;font-weight:500;color:var(--amber)">${alUsed.toFixed(1)} days</div>
+            <div style="font-size:10px;color:var(--text3)">Taken (AL + EL) 👆</div>
+          </div>
+          <div style="text-align:center;padding:6px;background:var(--surface2);border-radius:var(--r)">
+            <div style="font-size:13px;font-weight:700;color:${alBal<3?'var(--red)':alBal<5?'var(--amber)':'var(--green)'}">${alBal.toFixed(1)} days</div>
+            <div style="font-size:10px;color:var(--text3)">Balance</div>
+          </div>
         </div>
       </div>
 
@@ -12151,8 +12155,18 @@ async function renderLeaveBalance(staff, container){
           </select>
         </div>
         <div>
-          <label style="font-size:10px;color:var(--text3);display:block;margin-bottom:2px">AL entitlement (days)</label>
-          <input type="number" value="${staff.al_entitlement||14}" min="0" max="30" id="leaveALEnt"
+          <label style="font-size:10px;color:var(--text3);display:block;margin-bottom:2px">AL opening balance BF (days)</label>
+          <input type="number" value="${+staff.al_bf||0}" min="0" max="60" step="0.5" id="leaveALBf"
+            style="width:100%;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--r);padding:4px 8px;background:var(--surface);color:var(--text)">
+        </div>
+        <div>
+          <label style="font-size:10px;color:var(--text3);display:block;margin-bottom:2px">AL adjustment (days, + or −)</label>
+          <input type="number" value="${+staff.al_adj||0}" min="-30" max="30" step="0.5" id="leaveALAdj"
+            style="width:100%;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--r);padding:4px 8px;background:var(--surface);color:var(--text)">
+        </div>
+        <div>
+          <label style="font-size:10px;color:var(--text3);display:block;margin-bottom:2px">AL entitlement this year (days)</label>
+          <input type="number" value="${staff.al_entitlement??14}" min="0" max="60" step="0.5" id="leaveALEnt"
             style="width:100%;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--r);padding:4px 8px;background:var(--surface);color:var(--text)">
         </div>
         <div>
@@ -12162,7 +12176,7 @@ async function renderLeaveBalance(staff, container){
         </div>
         <div>
           <label style="font-size:10px;color:var(--text3);display:block;margin-bottom:2px">AL already used before the app (this period)</label>
-          <input type="number" value="${+staff.al_used_before||0}" min="0" max="30" step="0.5" id="leaveALBefore"
+          <input type="number" value="${+staff.al_used_before||0}" min="0" max="60" step="0.5" id="leaveALBefore"
             style="width:100%;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--r);padding:4px 8px;background:var(--surface);color:var(--text)">
         </div>
         <div>
@@ -12321,7 +12335,9 @@ async function saveProfileDetails(staffId){
 async function saveLeaveEntitlement(staffId){
   const cs=document.getElementById('leaveContractStart')?.value||null;
   const ce=document.getElementById('leaveContractEnd')?.value||null;
-  const al=parseInt(document.getElementById('leaveALEnt')?.value||14);
+  const al=parseFloat(document.getElementById('leaveALEnt')?.value||14);
+  const albf=parseFloat(document.getElementById('leaveALBf')?.value||0)||0;
+  const aladj=parseFloat(document.getElementById('leaveALAdj')?.value||0)||0;
   const mc=parseInt(document.getElementById('leaveMCEnt')?.value||14);
   const alb=parseFloat(document.getElementById('leaveALBefore')?.value||0)||0;
   const mcb=parseFloat(document.getElementById('leaveMCBefore')?.value||0)||0;
@@ -12333,12 +12349,12 @@ async function saveLeaveEntitlement(staffId){
   const wm=document.getElementById('staffWorkMode')?.value||null;
   const {error}=await sb.from('staff').update({
     contract_start:cs||null, contract_end:ce||null,
-    al_entitlement:al, mc_entitlement:mc, al_used_before:alb, mc_used_before:mcb, rl_entitlement:rle,
+    al_entitlement:al, al_bf:albf, al_adj:aladj, mc_entitlement:mc, al_used_before:alb, mc_used_before:mcb, rl_entitlement:rle,
     birth_date:bd||null, position_status:ps, work_mode:wm
   }).eq('id',staffId);
   if(error){if(st) st.textContent='Error: '+error.message;return;}
   const s=(staffList.find(x=>x.id===staffId)||allStaff.find(x=>x.id===staffId));
-  if(s){s.contract_start=cs;s.contract_end=ce;s.al_entitlement=al;s.mc_entitlement=mc;s.al_used_before=alb;s.mc_used_before=mcb;s.rl_entitlement=rle;s.birth_date=bd;s.position_status=ps;s.work_mode=wm;}
+  if(s){s.contract_start=cs;s.contract_end=ce;s.al_entitlement=al;s.al_bf=albf;s.al_adj=aladj;s.mc_entitlement=mc;s.al_used_before=alb;s.mc_used_before=mcb;s.rl_entitlement=rle;s.birth_date=bd;s.position_status=ps;s.work_mode=wm;}
   Object.keys(_balCache).forEach(k=>delete _balCache[k]);
   if(st) st.textContent='Saved ✓';
   toast('Leave entitlement saved ✓','ok');
