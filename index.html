@@ -3496,7 +3496,7 @@ function renderSchedule(){
             }
           }
           const shiftDef=baseShift?shiftTypes.find(s=>s.code===baseShift):null;
-          const disp=sh==='MCR'?'MC✕':sh==='MCP'?'MC⏳':sh==='ELR'?'EL✕':sh==='ELP'?'EL⏳':(halfDayPart?halfDayPart:(sh||(ph?'PH':'')));
+          const disp=sh==='MCR'?'MC✕':sh==='MCP'?'MC⏳':sh==='ELR'?'EL✕':sh==='ELP'?'EL⏳':(halfDayPart?halfDayPart:(sh||''));
           const colorDef=shiftDef||(sh?(timeoffTypes.find(t=>t.code===sh)||OFF_DEFS[sh]||null):null);
           // Half-day cells: diagonal split (shift colour / AL green)
           let cls=''; let cellStyle='';
@@ -3512,8 +3512,6 @@ function renderSchedule(){
             halfSplit=halfDayPart==='H1AL'?alHalf+shHalf:shHalf+alHalf;
             cls='hd-split';
             cellStyle=`style="background:${shiftCol};color:#fff"`;
-          } else if(ph&&!sh){
-            cls='s-PH'; cellStyle='';
           } else if(sh==='MCP'||sh==='ELP'){
             cls='mc-pend'; cellStyle=`style="background:${colorDef?colorDef.color:'#b45309'};color:#fff"`;
           } else if(sh==='MCR'||sh==='ELR'){
