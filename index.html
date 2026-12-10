@@ -1771,8 +1771,10 @@ async function doLogin(){
   btn.disabled=false; btn.textContent='Sign in';
 }
 
-async function doLogout(){
-  try{ await asLogoutRecord(); }catch(_){}
+// keepStatus=true → app sign-out only (session timeout): the agent is still on 3CX,
+// so leave agent_status_log untouched; their status/idle timer resumes on next sign-in.
+async function doLogout(keepStatus){
+  if(keepStatus!==true){ try{ await asLogoutRecord(); }catch(_){} }
   { const wr=document.getElementById('snavStatusWrap'); if(wr) wr.style.display='none'; const pp=document.getElementById('statusPanel'); if(pp) pp.style.display='none'; clearInterval(_as.timer); _as.rows=[]; _as.open=null; }
   if(_pollInterval){ clearInterval(_pollInterval); _pollInterval=null; }
   localStorage.removeItem('cc_session');
@@ -11450,8 +11452,8 @@ function resetSessionTimer(){
   // Set logout at 15 minutes
   timeoutTimer = setTimeout(()=>{
     dismissTimeoutWarning();
-    toast('Session expired — you have been signed out','err');
-    setTimeout(()=>doLogout(),1500);
+    toast('Session expired — signed out of the app. Your 3CX status is kept; sign in again to continue.','err');
+    setTimeout(()=>doLogout(true),1500);
   }, SESSION_TIMEOUT);
 }
 
