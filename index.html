@@ -4356,9 +4356,9 @@ function getHalfDayTimes(shiftCode){
   };
 }
 
-// Off day / Rest day requests: open to everyone, from next Monday onwards (TL/manager/admin can pick any date)
+// Off day / Rest day requests: open to everyone, from next Sunday onwards (TL/manager/admin can pick any date)
 function isOffReq(c){ return c==='OD'||c==='RD'; }
-function offReqEarliest(){ const t=new Date(); t.setHours(0,0,0,0); const add=((8-t.getDay())%7)||7; t.setDate(t.getDate()+add); return t; }
+function offReqEarliest(){ const t=new Date(); t.setHours(0,0,0,0); const add=((7-t.getDay())%7)||7; t.setDate(t.getDate()+add); return t; }
 function offReqTooSoon(y,m,d){ return !canAssignShift() && new Date(y,m,d)<offReqEarliest(); }
 function offReqUi(){
   const t=document.getElementById('toType')?.value, off=isOffReq(t);
@@ -4464,7 +4464,7 @@ async function submitTimeOff(){
 
   const rng=leaveRange(), use=rng.filter(x=>!x.skip);
   if(isOffReq(leave)){ const e=offReqEarliest(); const bad=use.find(x=>offReqTooSoon(x.y,x.m,x.d));
-    if(bad){ errEl.textContent=`Off day / Rest day can only be requested from next week — earliest is ${e.getDate()} ${MONTHS[e.getMonth()].slice(0,3)} (Mon).`; return; } }
+    if(bad){ errEl.textContent=`Off day / Rest day can only be requested from next week — earliest is ${e.getDate()} ${MONTHS[e.getMonth()].slice(0,3)} (Sun).`; return; } }
   if(!use.length){ errEl.textContent=(leave==='OD'||leave==='RD')?'Every day in that range already has that off day, or is on leave.':'Every day in that range is already off or on leave.'; return; }
   const dn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], f=x=>`${x.d} ${MONTHS[x.m].slice(0,3)}`;
   for(const x of use){
