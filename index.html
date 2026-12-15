@@ -4288,7 +4288,7 @@ function openTimeOffPicker(){
     <div id="toRange" style="font-size:11px;color:var(--text2);margin-top:4px"></div>
     <label>Leave type</label>
     <select id="toType" onchange="updateHalfDayOptions()" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
-      ${timeoffTypes.filter(t=>!['OD','RD'].includes(t.code)).map(t=>`<option value="${t.code}">${t.label} (${t.code})</option>`).join('')}
+      ${timeoffTypes.filter(t=>!['OD','RD'].includes(t.code)).concat([OFF_DEFS.OD,OFF_DEFS.RD]).map(t=>`<option value="${t.code}">${t.label} (${t.code})</option>`).join('')}
     </select>
 
     <!-- Half day section — only shown for AL -->
@@ -4413,7 +4413,8 @@ function leaveRange(){
   for(let dt=new Date(cy,cm,s);dt<=end&&out.length<31;dt.setDate(dt.getDate()+1)){
     const y=dt.getFullYear(), m=dt.getMonth(), d=dt.getDate();
     const sh=schedData[(currentProfile?.staff_id)+'_'+d+'_'+y+'-'+(m+1)]||'';
-    out.push({y,m,d,sh,skip:LEAVE_SKIP.has(sh)});
+    const _t=document.getElementById('toType')?.value;
+    out.push({y,m,d,sh,skip:(_t==='OD'||_t==='RD')?(sh===_t||(LEAVE_SKIP.has(sh)&&sh!=='OD'&&sh!=='RD'&&sh!=='O')):LEAVE_SKIP.has(sh)});
   }
   return out;
 }
@@ -4441,7 +4442,7 @@ async function submitTimeOff(){
   }
 
   const rng=leaveRange(), use=rng.filter(x=>!x.skip);
-  if(!use.length){ errEl.textContent='Every day in that range is already off or on leave.'; return; }
+  if(!use.length){ errEl.textContent=(leave==='OD'||leave==='RD')?'Every day in that range already has that off day, or is on leave.':'Every day in that range is already off or on leave.'; return; }
   const dn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], f=x=>`${x.d} ${MONTHS[x.m].slice(0,3)}`;
   for(const x of use){
     if(PLANNED_LEAVE(requestedCode)&&isDayPublished(x.d,x.m,x.y)&&!canAssignShift()){
