@@ -4941,6 +4941,7 @@ let permissions={
   Viewer:             {view_schedule:true, assign_shift:false, edit_schedule:false, publish_schedule:false, view_team:false,edit_team:false, apply_own_timeoff:false, swap_with_others:false, assign_breaks:false, swap_breaks:false, manage_users:false},
 };
 const PERM_LABELS={
+  assign_tasks:      'Assign tasks',
   view_schedule:     'View schedule',
   assign_shift:      'Assign shift (others)',
   edit_schedule:     'Edit shifts direct',
@@ -5755,7 +5756,7 @@ function renderPermTable(){
   renderUserPerms();
 }
 
-const USER_POWERS=['delete_cells','change_shift_direct','approve_shift_change','verify_adherence','approve_late_mc'];
+const USER_POWERS=['delete_cells','change_shift_direct','approve_shift_change','verify_adherence','approve_late_mc','assign_tasks'];
 async function renderUserPerms(){
   await loadUserPerms();
   const list=document.getElementById('userPermList'); if(!list) return;
@@ -12895,8 +12896,9 @@ async function dutyApply(){
 async function initTasksTab(){
   const isApprover=currentProfile?.app_role==='admin'||['Senior Manager','Assistant Manager','Team Leader','Supervisor','Manager'].includes(currentProfile?.staff_role||'');
   const addBtn=document.getElementById('addTaskBtn');
-  if(addBtn) addBtn.style.display=isApprover?'':'none';
-  { const db=document.getElementById('dutyBtn'); if(db) db.style.display=isApprover?'':'none'; }
+  const _canTask=isApprover||canPower('assign_tasks');
+  if(addBtn) addBtn.style.display=_canTask?'':'none';
+  { const db=document.getElementById('dutyBtn'); if(db) db.style.display=_canTask?'':'none'; }
   const dayFil=document.getElementById('taskDayFilter');
   if(dayFil){
     const keep=parseInt(dayFil.value||0), keepMk=dayFil.dataset.mk, mkNow=cy+'-'+cm;
@@ -12979,7 +12981,7 @@ async function renderTasksTab(){
   }
   if(!rows.length){ grid.innerHTML=`<div style="padding:30px;text-align:center;color:var(--text3);font-size:13px">No staff on shift on ${dayVal} ${MONTHS[cm]}</div>`; return; }
 
-  const canEdit=isApprover||can('assign_tasks');
+  const canEdit=isApprover||canPower('assign_tasks');
   const types=TASK_TYPES.slice();
   (tasks||[]).forEach(t=>{ if(!types.find(x=>x.code===t.task_type)) types.push({code:t.task_type,color:'#64748b',icon:'📋'}); });
   const pos=x=>((x-480)/840)*100;
