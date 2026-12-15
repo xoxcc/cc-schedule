@@ -4363,7 +4363,7 @@ function offReqTooSoon(y,m,d){ return !canAssignShift() && new Date(y,m,d)<offRe
 function offReqUi(){
   const t=document.getElementById('toType')?.value, off=isOffReq(t);
   const cal=document.getElementById('alPickCal');
-  if(cal){ [cal.previousElementSibling,cal,cal.nextElementSibling].forEach(e=>{ if(e) e.style.display=off?'none':''; }); }
+  if(cal){ [cal.previousElementSibling,cal,cal.nextElementSibling].forEach(e=>{ if(!e) return; if(e.dataset.d0===undefined) e.dataset.d0=e.style.display||''; e.style.display=off?'none':e.dataset.d0; }); }
   const note=document.getElementById('offReqNote');
   if(note) note.style.display=off?'block':'none';
   if(off){
