@@ -4310,6 +4310,7 @@ function openTimeOffPicker(){
       </div>
     </div>
 
+    <div id="offReqNote" style="display:none;font-size:12px;color:var(--text2);background:var(--surface2);border-radius:var(--r);padding:8px 10px;margin-top:8px;line-height:1.45">Off day / Rest day requests can be made for <b>next week onwards</b>. Your TL will approve or reject them.</div>
     <label>Note <span style="font-weight:400;color:var(--text3)">(optional)</span></label>
     <input id="toNote" placeholder="e.g. Family event" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
     <div id="toBal" style="font-size:12px;margin-top:8px"></div>
@@ -4355,17 +4356,37 @@ function getHalfDayTimes(shiftCode){
   };
 }
 
+// Off day / Rest day requests: open to everyone, from next Monday onwards (TL/manager/admin can pick any date)
+function isOffReq(c){ return c==='OD'||c==='RD'; }
+function offReqEarliest(){ const t=new Date(); t.setHours(0,0,0,0); const add=((8-t.getDay())%7)||7; t.setDate(t.getDate()+add); return t; }
+function offReqTooSoon(y,m,d){ return !canAssignShift() && new Date(y,m,d)<offReqEarliest(); }
+function offReqUi(){
+  const t=document.getElementById('toType')?.value, off=isOffReq(t);
+  const cal=document.getElementById('alPickCal');
+  if(cal){ [cal.previousElementSibling,cal,cal.nextElementSibling].forEach(e=>{ if(e) e.style.display=off?'none':''; }); }
+  const note=document.getElementById('offReqNote');
+  if(note) note.style.display=off?'block':'none';
+  if(off){
+    ['toBal','toQuota'].forEach(id=>{ const e=document.getElementById(id); if(e) e.innerHTML=''; });
+    const dd=document.getElementById('toDay');
+    if(dd&&!canAssignShift()){
+      [...dd.options].forEach(o=>{ const tooSoon=offReqTooSoon(cy,cm,+o.value); o.disabled=tooSoon; });
+      if(dd.selectedOptions[0]&&dd.selectedOptions[0].disabled){ const ok=[...dd.options].find(o=>!o.disabled); if(ok){ dd.value=ok.value; fillLeaveEnd(+ok.value); } }
+    }
+  } else { const dd=document.getElementById('toDay'); if(dd) [...dd.options].forEach(o=>{o.disabled=false;}); }
+}
 function updateHalfDayOptions(){
   const myId=currentProfile?.staff_id;
   const day=parseInt(document.getElementById('toDay')?.value||0);
   const leaveType=document.getElementById('toType')?.value||'';
+  offReqUi();
   const rng=leaveRange(), multi=rng.length>1;
   const rEl=document.getElementById('toRange');
   if(rEl){ const use=rng.filter(x=>!x.skip), sk=rng.filter(x=>x.skip); const dn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
     const f=x=>`${dn[new Date(x.y,x.m,x.d).getDay()]} ${x.d} ${MONTHS[x.m].slice(0,3)}`;
     rEl.innerHTML=multi?`📅 <b>${use.length} day${use.length===1?'':'s'}</b> of leave: ${f(rng[0])} – ${f(rng[rng.length-1])}${sk.length?` <span style="color:var(--text3)">(skipping ${sk.map(x=>f(x)+' '+x.sh).join(', ')})</span>`:''}`:''; }
-  if(day) alQuotaHint('toQuota',day,leaveType);
-  if(day) leaveBalHint('toBal',myId,day,leaveType,document.querySelector('input[name="halfDay"]:checked')?.value,rng.filter(x=>!x.skip).length||1);
+  if(day&&!isOffReq(leaveType)) alQuotaHint('toQuota',day,leaveType);
+  if(day&&!isOffReq(leaveType)) leaveBalHint('toBal',myId,day,leaveType,document.querySelector('input[name="halfDay"]:checked')?.value,rng.filter(x=>!x.skip).length||1);
   const halfSection=document.getElementById('halfDaySection');
   if(!halfSection) return;
   // Only show for AL, and only if agent has a shift that day
@@ -4442,6 +4463,8 @@ async function submitTimeOff(){
   }
 
   const rng=leaveRange(), use=rng.filter(x=>!x.skip);
+  if(isOffReq(leave)){ const e=offReqEarliest(); const bad=use.find(x=>offReqTooSoon(x.y,x.m,x.d));
+    if(bad){ errEl.textContent=`Off day / Rest day can only be requested from next week — earliest is ${e.getDate()} ${MONTHS[e.getMonth()].slice(0,3)} (Mon).`; return; } }
   if(!use.length){ errEl.textContent=(leave==='OD'||leave==='RD')?'Every day in that range already has that off day, or is on leave.':'Every day in that range is already off or on leave.'; return; }
   const dn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], f=x=>`${x.d} ${MONTHS[x.m].slice(0,3)}`;
   for(const x of use){
