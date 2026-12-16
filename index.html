@@ -3107,11 +3107,21 @@ function viewerRestricted(){
   const p=permissions[role];
   return !(p&&(p.publish_schedule===true||p.assign_shift===true||p.edit_schedule===true));
 }
+// Unpublished days stay hidden from staff — except their OWN planned leave (AL/RL/UL/TO, half-day AL), approved or plotted.
+// Pending requests show through pendingRequestsMap; rejected ones are never in the schedule.
+function myPlannedLeave(sid,d,m,y){
+  if(!currentProfile||String(sid)!==String(currentProfile.staff_id)) return '';
+  const v=schedData[sid+'_'+d+'_'+y+'-'+(m+1)]||'';
+  if(!v) return '';
+  const half=v.match(/(H[12]AL)$/);
+  if(half) return half[1];
+  return ['AL','RL','UL','TO','H1','H2'].includes(v)?v:'';
+}
 function getS(sid,d,m,y){
   const multi=viewMode==='week'||viewMode==='range';   // a week/range can cross two months — day numbers repeat, so never fall back to the day-only key
   if(multi&&m===undefined){ const vd=getViewDays().find(v=>v.day===+d); if(vd){ m=vd.month; y=vd.year; } }
   if(lwdMap[sid]&&afterLastDay(sid,y??cy,m??cm,d)) return '';
-  if(viewerRestricted()&&!isDayPublished(d,m??cm,y??cy)) return '';
+  if(viewerRestricted()&&!isDayPublished(d,m??cm,y??cy)) return myPlannedLeave(sid,d,m??cm,y??cy);
   if(m!==undefined&&y!==undefined){
     const mk=y+'-'+(m+1);
     return schedData[sid+'_'+d+'_'+mk]||(multi?'':schedData[sid+'_'+d])||'';
@@ -3481,7 +3491,7 @@ function renderSchedule(){
           const vd=viewDays.find(v=>v.day===d)||{month:cm,year:cy};
           // Per-day publish check
           const dayPub=!restrictView||isDayPublished(d,vd.month!==undefined?vd.month:cm,vd.year||cy);
-          const sh=dayPub?getS(x.id,d,vd.month!==undefined?vd.month:cm,vd.year||cy):'';
+          const sh=getS(x.id,d,vd.month!==undefined?vd.month:cm,vd.year||cy);  // getS hides unpublished days itself (own planned leave stays visible)
           const ph=dayPub&&isPH(d)&&!!phName(vd.year||cy,(vd.month!==undefined?vd.month:cm)+1,d,x);
           // Detect half-day codes: "M-H1AL", "MD-H2AL" OR plain "H1AL","H2AL"
           const halfDayMatch=sh?sh.match(/^([A-Z][A-Z0-9]*)-(H[12]AL)$/):null;
@@ -6488,7 +6498,7 @@ function openMyDay(d){
   const mon=new Date(dt); mon.setDate(dt.getDate()-((dt.getDay()+6)%7));
   const strip=Array.from({length:7},(_,i)=>{const x=new Date(mon);x.setDate(mon.getDate()+i);return x;}).map(x=>{
     const inM=x.getMonth()===cm&&x.getFullYear()===cy, dd=x.getDate();
-    const code=inM?(hiddenDay(dd,cm,cy)?'🔒':(getS(sid,dd,cm,cy)||'—')):'';
+    const code=inM?(hiddenDay(dd,cm,cy)?(getS(sid,dd,cm,cy)||'🔒'):(getS(sid,dd,cm,cy)||'—')):'';
     const flags=inM&&!hiddenDay(dd,cm,cy)?((tasksMap[sid+'_'+ymdStr(cy,cm,dd)]||[]).length?'•':'')+(otData[sid+'_'+dd+'_'+cy+'-'+(cm+1)]?'+':''):'';
     const sel=inM&&dd===d;
     return `<div ${inM?`onclick="openMyDay(${dd})"`:''} style="flex:1;text-align:center;padding:5px 2px;border-radius:var(--r);cursor:${inM?'pointer':'default'};background:${sel?'var(--blue)':'var(--surface2)'};color:${sel?'#fff':inM?'var(--text)':'var(--text3)'};opacity:${inM?1:.4}">
