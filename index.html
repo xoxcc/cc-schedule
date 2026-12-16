@@ -4320,7 +4320,7 @@ function openTimeOffPicker(){
       </div>
     </div>
 
-    <div id="offReqNote" style="display:none;font-size:12px;color:var(--text2);background:var(--surface2);border-radius:var(--r);padding:8px 10px;margin-top:8px;line-height:1.45">Off day / Rest day requests can be made for <b>next week onwards</b>. Your TL will approve or reject them.</div>
+    <div id="offReqNote" style="display:none;font-size:12px;color:var(--text2);background:var(--surface2);border-radius:var(--r);padding:8px 10px;margin-top:8px;line-height:1.45">Off day / Rest day requests can be made for <b>next week onwards</b>. The admin will approve or reject them.</div>
     <label>Note <span style="font-weight:400;color:var(--text3)">(optional)</span></label>
     <input id="toNote" placeholder="e.g. Family event" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
     <div id="toBal" style="font-size:12px;margin-top:8px"></div>
@@ -7040,6 +7040,9 @@ async function doSubmitRequest(myStaffId, myDay, name, targetStaffId){
 let allRequests=[];
 // Map of "staffId_day_monthKey" → pending request object — used by schedule renderer
 let pendingRequestsMap={};
+// Off day / Rest day requests are decided by the admin only
+const isOffReqRow=r=>!!r&&r.type==='timeoff'&&(r.shift_requested==='OD'||r.shift_requested==='RD');
+const isAdminUser=()=>currentProfile?.app_role==='admin';
 
 function timeSince(dateStr){
   if(!dateStr) return 'unknown';
@@ -7189,7 +7192,8 @@ async function renderRequestsTab(){
     const own=currentProfile&&(currentProfile.staff_id===r.staff_id||(currentProfile.display_name||'').toLowerCase()===(r.requester_name||'').toLowerCase());
     const ids=JSON.stringify(g.ids).replace(/"/g,'&quot;');
     let act='';
-    if(isApprover){ act+=`<button class="btn" style="background:var(--green-bg);color:var(--green);border-color:var(--green-bd);height:28px;font-size:11px" onclick="approveGroup(${ids})">✓ Approve all ${g.ids.length}</button><button class="btn btn-red" style="height:28px;font-size:11px" onclick="openRejectModal('${g.ids.join(',')}')">✕ Reject all</button>`; }
+    if(isApprover&&g.items.some(isOffReqRow)&&!isAdminUser()){ act+=`<span style="font-size:11px;color:var(--amber)">⏳ Waiting for admin approval</span>`; }
+    else if(isApprover){ act+=`<button class="btn" style="background:var(--green-bg);color:var(--green);border-color:var(--green-bd);height:28px;font-size:11px" onclick="approveGroup(${ids})">✓ Approve all ${g.ids.length}</button><button class="btn btn-red" style="height:28px;font-size:11px" onclick="openRejectModal('${g.ids.join(',')}')">✕ Reject all</button>`; }
     if(own) act+=`<button class="btn" style="height:28px;font-size:11px;color:var(--text2)" onclick="withdrawGroup(${ids})">↩ Withdraw all</button>`;
     const days=g.items.map(x=>`<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11px"><span style="min-width:90px">${fmt(x)}</span><span style="color:var(--text3)">current: ${getS(x.staff_id,x.day)||'No shift'}</span>${isApprover?`<button class="btn" style="height:22px;font-size:10px;padding:0 8px" onclick="approveRequest('${x.id}')">✓</button><button class="btn btn-red" style="height:22px;font-size:10px;padding:0 8px" onclick="openRejectModal('${x.id}')">✕</button>`:''}</div>`).join('');
     return `<div class="req-card2 pending">
@@ -7254,6 +7258,9 @@ async function renderRequestsTab(){
       actions+=`<span style="font-size:11px;color:var(--purple)">Waiting for colleague…</span>`;
       actions+=`<button class="btn" style="height:28px;font-size:11px;color:var(--text2)" onclick="withdrawRequest('${r.id}')">↩ Withdraw</button>`;
     } else if(rIsPending&&r.type==='shift_change'&&!canPower('approve_shift_change')){
+      actions+=`<span style="font-size:11px;color:var(--amber)">⏳ Waiting for admin approval</span>`;
+      if(rIsOwn||(currentProfile?.display_name||'')===r.requester_name) actions+=`<button class="btn" style="height:28px;font-size:11px;color:var(--text2)" onclick="withdrawRequest('${r.id}')">↩ Withdraw</button>`;
+    } else if(rIsPending&&isOffReqRow(r)&&!isAdminUser()){
       actions+=`<span style="font-size:11px;color:var(--amber)">⏳ Waiting for admin approval</span>`;
       if(rIsOwn||(currentProfile?.display_name||'')===r.requester_name) actions+=`<button class="btn" style="height:28px;font-size:11px;color:var(--text2)" onclick="withdrawRequest('${r.id}')">↩ Withdraw</button>`;
     } else if(rIsPending&&isApprover){
@@ -7523,6 +7530,7 @@ async function approveRequest(rid){
     r=data;
   }
   if(!r){toast('Request not found','err');return;}
+  if(isOffReqRow(r)&&!isAdminUser()){ toast('Off day / Rest day requests can only be approved by the admin','err'); return; }
   if(r.type==='timeoff'&&(r.shift_requested==='AL'||/H[12]AL$/.test(r.shift_requested||''))){
     const [ry,rm]=(r.month_key||'').split('-').map(Number);
     const dt=ry?new Date(ry,rm-1,r.day):null;
@@ -7693,6 +7701,7 @@ async function rejectRequest(rid){
   const reason=document.getElementById('rejReason')?.value||'';
   const reviewer=currentProfile?currentProfile.display_name:'Admin';
   const rids=String(rid).split(',');
+  if(!isAdminUser()){ const {data:_c}=await sb.from('requests').select('id,type,shift_requested').in('id',rids); if((_c||[]).some(isOffReqRow)){ toast('Off day / Rest day requests can only be rejected by the admin','err'); return; } }
   const {error}=await sb.from('requests').update({
     status:'rejected', reviewed_by:reviewer,
     reviewed_at:new Date().toISOString(), reject_reason:reason
