@@ -3107,7 +3107,7 @@ function viewerRestricted(){
   const p=permissions[role];
   return !(p&&(p.publish_schedule===true||p.assign_shift===true||p.edit_schedule===true));
 }
-// Unpublished days stay hidden from staff — except their OWN planned leave (AL/RL/UL/TO, half-day AL), approved or plotted.
+// Unpublished days stay hidden from staff — except their OWN planned leave / off days (AL/RL/UL/TO, OD, RD, half-day AL), approved or plotted.
 // Pending requests show through pendingRequestsMap; rejected ones are never in the schedule.
 function myPlannedLeave(sid,d,m,y){
   if(!currentProfile||String(sid)!==String(currentProfile.staff_id)) return '';
@@ -3115,7 +3115,7 @@ function myPlannedLeave(sid,d,m,y){
   if(!v) return '';
   const half=v.match(/(H[12]AL)$/);
   if(half) return half[1];
-  return ['AL','RL','UL','TO','H1','H2'].includes(v)?v:'';
+  return ['AL','RL','UL','TO','H1','H2','OD','RD'].includes(v)?v:'';
 }
 function getS(sid,d,m,y){
   const multi=viewMode==='week'||viewMode==='range';   // a week/range can cross two months — day numbers repeat, so never fall back to the day-only key
