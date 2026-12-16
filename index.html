@@ -6294,8 +6294,8 @@ function openAbsIntake(sid,day,val){
         <button class="btn btn-blue" onclick="saveAbs('${sid}',${day})">💾 Save</button>
         <button class="btn" onclick="closeModal()">Cancel</button>
       </div></div>`;
-    if(rep?.auto_rejected&&rep.status!=='approved'&&!absIsAdmin()){ ['absInf','absPrev','absKind'].forEach(id=>{ const x=document.getElementById(id); if(x) x.disabled=true; });
-      document.getElementById('absErr').textContent='Rejected under the 2-hour rule — only an admin can change the time informed or the shift.'; }
+    if(rep?.auto_rejected&&rep.status!=='approved'&&!absIsAdmin()){
+      document.getElementById('absErr').textContent='Late report (under 2 hours). You can correct the details — a corrected report goes to pending and the change is logged. Approving a late MC as-is is still admin-only.'; }
     el.scrollIntoView({block:'nearest'});
     absPreview(sid,day);
   });
@@ -6329,14 +6329,14 @@ async function saveAbs(sid,day){
   if(!reason){ err.textContent='Enter the reason.'; return; }
   const who=currentProfile?.display_name||'';
   const exist=await absGet(sid,day);
-  if(exist?.auto_rejected&&exist.status!=='approved'&&!absIsAdmin()){
-    const {error}=await sb.from('absence_reports').update({reason,doc_status:c.doc}).eq('id',exist.id);
-    if(error){ err.style.color='var(--red)'; err.textContent=error.message.replace(/^.*ADMIN_ONLY:\s*/,''); return; }
-    closeModal(); toast('Details updated (still rejected — admin only can approve)','ok'); return;
+  // A TL correcting a report that was auto-rejected: allowed, but it can only come back as pending (approval of a late MC stays admin-only) and the correction is logged
+  let corrected=false;
+  if(exist?.auto_rejected&&exist.status!=='approved'&&!absIsAdmin()&&!c.auto){
+    corrected=true; c.status='pending'; c.code=c.kind==='MC'?'MCP':'ELP';
   }
   const row={staff_id:sid,month_key:cy+'-'+(cm+1),day:+day,kind:c.kind,informed_at:c.infAt.toISOString(),reason,prev_shift:c.prev||null,
     shift_start:c.startMin!=null?minsToTime(c.startMin):null,notice_mins:c.notice,doc_status:c.doc,status:c.status,auto_rejected:c.auto,
-    decision_reason:c.auto?'Informed less than 2 hours before shift':null,created_by:who,
+    decision_reason:c.auto?'Informed less than 2 hours before shift':(corrected?`Corrected by ${who}: was informed ${absWhen(exist.informed_at)} (${absFmtNotice(exist.notice_mins)}), shift ${exist.prev_shift||'?'}`:null),created_by:who,
     decided_by:c.status==='pending'?null:(c.auto?'System (2-hour rule)':who),decided_at:c.status==='pending'?null:new Date().toISOString()};
   err.style.color='var(--text3)'; err.textContent='Saving…';
   const {error}=await sb.from('absence_reports').upsert(row,{onConflict:'staff_id,month_key,day'});
