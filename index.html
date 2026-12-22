@@ -8412,7 +8412,7 @@ function liveBuild(){
     let key,label,color,icon,since=null,note='',limit=0,ord=5;
     if(!win){ key='off'; label=code; color='#94a3b8'; icon='🚫'; note='Off / leave'; ord=9; }
     else if(open){ const d=AS_BY[open.status]; key=open.status; label=open.status.split(' (')[0]; color=d.color; icon=d.icon; since=open.started_at; limit=LIVE_LIMITS[open.status]||0; ord=3; }
-    else if(loggedIn){ key=lc?'chat':'calls'; label=lc?'On livechat':'On calls'; color='#16a34a'; icon=lc?'💬':'🟢'; since=lastIO.started_at; ord=4; }
+    else if(loggedIn){ key=lc?'chat':'calls'; label=lc?'On livechat':'Online'; color='#16a34a'; icon=lc?'💬':'🟢'; since=lastIO.started_at; ord=4; }
     else if(lastIO&&lastIO.status==='Logged out'){ key=nowM>=win.end?'ended':'out'; label=nowM>=win.end?'Shift ended':'Logged out'; color='#64748b'; icon='⏻'; since=lastIO.started_at; ord=nowM>=win.end?8:2; }
     else if(nowM<win.start){ key='soon'; label='Not started'; color='#94a3b8'; icon='⏳'; note='Starts '+fmtClock(win.start); ord=7; }
     else if(nowM>=win.end){ key='ended'; label='Shift ended'; color='#94a3b8'; icon='⏻'; note='No log-in recorded'; ord=8; }
