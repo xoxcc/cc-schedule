@@ -721,6 +721,9 @@ tr.section-drag-over td{border-top:3px solid var(--blue) !important}
       <button class="snav-item" data-tab="adherence" id="snavAdh" style="display:none" onclick="switchTab('adherence')">
         <span class="snav-icon">🎯</span> Adherence
       </button>
+      <button class="snav-item" data-tab="live" id="snavLive" style="display:none" onclick="switchTab('live')">
+        <span class="snav-icon">📡</span> Live status
+      </button>
       <button class="snav-item" data-tab="requests" id="snavRequests" style="display:none" onclick="switchTab('requests')">
         <span class="snav-icon">🔔</span> Requests
         <span id="reqTabBadge" style="display:none" class="snav-badge">0</span>
@@ -1032,6 +1035,23 @@ tr.section-drag-over td{border-top:3px solid var(--blue) !important}
   </div>
 
   <!-- ADHERENCE TAB -->
+  <!-- LIVE STATUS TAB -->
+  <div id="tab-live" class="page-content" style="display:none">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+      <div>
+        <div style="font-size:15px;font-weight:600">Live status</div>
+        <div style="font-size:12px;color:var(--text2);margin-top:2px">Who is in which state right now — from the status buttons agents tap in the left menu, for everyone on shift today</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="liveSearch" type="search" placeholder="Search name…" oninput="liveSetQ(this.value)" style="height:30px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);font-family:'DM Sans',sans-serif;font-size:12px;background:var(--surface);color:var(--text)">
+        <span id="liveUpdated" style="font-size:11px;color:var(--text3)"></span>
+        <button class="btn" onclick="liveLoad(true)" title="Refresh now">↻ Refresh</button>
+      </div>
+    </div>
+    <div id="liveChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"></div>
+    <div id="liveBody"></div>
+  </div>
+
   <div id="tab-adherence" class="page-content" style="display:none">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
       <div>
@@ -2532,6 +2552,7 @@ function updateUserUI(){
   // Adherence — managers / TLs only
   const snavAdh=document.getElementById('snavAdh');
   if(snavAdh) snavAdh.style.display='';   // everyone: agents see only their own adherence
+  const snavLive=document.getElementById('snavLive'); if(snavLive) snavLive.style.display=(typeof adhIsVerifier==='function'&&adhIsVerifier())?'':'none';   // TLs / managers / admin
   // Show/hide requests nav item (all staff see it)
   const snavReq=document.getElementById('snavRequests');
   const reqTab=document.getElementById('requestsTab');
@@ -4782,6 +4803,8 @@ function switchTab(t){
   if(t==='breaks') initBreaksTab();
   if(t==='tasks') initTasksTab();
   if(t==='availability') initAvailability();
+  if(t!=='live'&&typeof liveStop==='function') liveStop();
+  if(t==='live') initLiveStatus();
   if(t==='adherence') initAdherence();
   if(t==='guide') renderGuide();
   if(t==='profile') renderProfile();
@@ -8337,6 +8360,103 @@ async function asLogoutRecord(){
     await asCloseOpen();
     if(asState().loggedIn) await asInsert('Logged out',true);
   }catch(e){ console.warn('status logout',e); }
+}
+
+// ── LIVE STATUS: who is in which state right now (TLs / managers) ──
+const _live={log:[],sched:{},timer:null,tick:null,filter:'all',q:'',busy:false,at:null};
+const LIVE_LIMITS={'Meal Break (Lunch)':60,'Short Break (Team Break)':20};   // minutes — same as the Adherence allowance
+function liveWin(code){
+  if(!code) return null;
+  const hm=String(code).match(/^([A-Z][A-Z0-9]*)-(H[12]AL)$/);
+  if(hm){ const h=halfDayHours(hm[1],hm[2]); return h?{start:h.start,end:h.end}:null; }
+  if(ABSENT_FOR_BREAKS.has(code)||ABSENT_CODES.has(code)) return null;
+  const st=shiftTypes.find(x=>x.code===code); if(!st||!st.start||!st.end) return null;
+  return {start:getShiftStart(code),end:getShiftEnd(code)};
+}
+async function initLiveStatus(){
+  if(!adhIsVerifier()){ document.getElementById('liveBody').innerHTML='<div style="padding:20px;color:var(--text3)">Live status is for Team Leaders and managers.</div>'; return; }
+  await liveLoad(true);
+  liveStop();
+  _live.timer=setInterval(()=>{ if(currentTab==='live') liveLoad(false); },30000);
+  _live.tick=setInterval(liveTick,1000);
+}
+function liveStop(){ clearInterval(_live.timer); clearInterval(_live.tick); _live.timer=_live.tick=null; }
+function liveSetQ(v){ _live.q=String(v||'').trim().toLowerCase(); liveRender(); }
+function liveSetFilter(k){ _live.filter=(_live.filter===k?'all':k); liveRender(); }
+async function liveLoad(force){
+  if(_live.busy) return; _live.busy=true;
+  try{
+    const n=new Date(), ds=ymdStr(n.getFullYear(),n.getMonth(),n.getDate()), mk=n.getFullYear()+'-'+(n.getMonth()+1);
+    const [a,b]=await Promise.all([
+      sb.from('agent_status_log').select('*').eq('day',ds).order('started_at'),
+      sb.from('schedule').select('staff_id,shift').eq('month_key',mk).eq('day',n.getDate())
+    ]);
+    if(a.error||b.error){ toast('Live status: '+((a.error||b.error).message),'err'); return; }
+    _live.log=a.data||[]; _live.sched={}; (b.data||[]).forEach(r=>{ _live.sched[r.staff_id]=r.shift||''; });
+    _live.at=new Date(); liveRender();
+  } finally{ _live.busy=false; }
+}
+function liveBuild(){
+  const n=new Date(), ds=ymdStr(n.getFullYear(),n.getMonth(),n.getDate()), nowM=n.getHours()*60+n.getMinutes();
+  const by={}; _live.log.forEach(r=>(by[r.staff_id]=by[r.staff_id]||[]).push(r));
+  const people=(allStaff.length?allStaff:staffList).filter(x=>(x.employment_status||'Active')!=='Resigned'||(x.last_working_date&&String(x.last_working_date).slice(0,10)>=ds));
+  const rows=[];
+  people.forEach(st=>{
+    const code=_live.sched[st.id]; if(!code) return;
+    const win=liveWin(code), ent=by[st.id]||[];
+    const open=[...ent].reverse().find(e=>!e.ended_at&&AS_BY[e.status]);
+    const lastIO=[...ent].reverse().find(e=>e.status==='Logged in'||e.status==='Logged out');
+    const loggedIn=!!lastIO&&lastIO.status==='Logged in';
+    const firstIn=ent.find(e=>e.status==='Logged in');
+    const lc=isLCShift(code);
+    let key,label,color,icon,since=null,note='',limit=0,ord=5;
+    if(!win){ key='off'; label=code; color='#94a3b8'; icon='🚫'; note='Off / leave'; ord=9; }
+    else if(open){ const d=AS_BY[open.status]; key=open.status; label=open.status.split(' (')[0]; color=d.color; icon=d.icon; since=open.started_at; limit=LIVE_LIMITS[open.status]||0; ord=3; }
+    else if(loggedIn){ key=lc?'chat':'calls'; label=lc?'On livechat':'On calls'; color='#16a34a'; icon=lc?'💬':'🟢'; since=lastIO.started_at; ord=4; }
+    else if(lastIO&&lastIO.status==='Logged out'){ key=nowM>=win.end?'ended':'out'; label=nowM>=win.end?'Shift ended':'Logged out'; color='#64748b'; icon='⏻'; since=lastIO.started_at; ord=nowM>=win.end?8:2; }
+    else if(nowM<win.start){ key='soon'; label='Not started'; color='#94a3b8'; icon='⏳'; note='Starts '+fmtClock(win.start); ord=7; }
+    else if(nowM>=win.end){ key='ended'; label='Shift ended'; color='#94a3b8'; icon='⏻'; note='No log-in recorded'; ord=8; }
+    else { key='late'; label='Not logged in'; color='#ef4444'; icon='⚠️'; note=(nowM-win.start)+' min after shift start'; ord=1; }
+    rows.push({st,code,win,key,label,color,icon,since,note,limit,ord,firstIn:firstIn?firstIn.started_at:null});
+  });
+  rows.sort((a,b)=>a.ord-b.ord||String(a.st.name).localeCompare(String(b.st.name)));
+  return rows;
+}
+function liveRender(){
+  const body=document.getElementById('liveBody'), chips=document.getElementById('liveChips'); if(!body) return;
+  const all=liveBuild(), q=_live.q;
+  const rows=all.filter(r=>(!q||String(r.st.name).toLowerCase().includes(q))&&(_live.filter==='all'||r.key===_live.filter));
+  // chips = counts per state (always over everyone, so the filter stays visible)
+  const cnt={}, meta={}; all.forEach(r=>{ cnt[r.key]=(cnt[r.key]||0)+1; if(!meta[r.key]) meta[r.key]=r; });
+  const order=Object.keys(cnt).sort((a,b)=>meta[a].ord-meta[b].ord);
+  chips.innerHTML=order.map(k=>{ const m=meta[k], on=_live.filter===k;
+    return `<button onclick="liveSetFilter('${k.replace(/'/g,"\\'")}')" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:99px;border:1px solid ${on?m.color:'var(--border2)'};background:${on?m.color+'22':'var(--surface)'};color:var(--text);font-family:'DM Sans',sans-serif;font-size:12px;cursor:pointer"><span>${m.icon}</span><span>${(k==='off'?'Off / leave':m.label)}</span><b>${cnt[k]}</b></button>`; }).join('');
+  const el=document.getElementById('liveUpdated'); if(el&&_live.at) el.textContent='Updated '+_live.at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})+' · auto-refresh 30s';
+  if(!all.length){ body.innerHTML='<div style="padding:24px;color:var(--text3)">No staff with a shift recorded for today.</div>'; return; }
+  const E=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  body.innerHTML=`<div style="overflow-x:auto;border:1px solid var(--border);border-radius:var(--r);background:var(--surface)"><table style="width:100%;border-collapse:collapse;font-size:13px">
+    <thead><tr style="text-align:left;color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:.05em">
+      <th style="padding:9px 12px">Staff</th><th style="padding:9px 8px">Shift</th><th style="padding:9px 8px">Status now</th><th style="padding:9px 8px">Since</th><th style="padding:9px 8px">For</th><th style="padding:9px 8px">First log-in</th></tr></thead><tbody>
+    ${rows.map(r=>{ const sinceT=r.since?new Date(r.since).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
+      const fi=r.firstIn?new Date(r.firstIn).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'–';
+      const w=r.win?fmtClock(r.win.start)+'–'+fmtClock(r.win.end):'';
+      return `<tr style="border-top:1px solid var(--border)">
+        <td style="padding:8px 12px"><div style="font-weight:500">${E(r.st.name)}</div><div style="font-size:11px;color:var(--text3)">${E(r.st.staff_role||'')}${r.st.team?' · '+E(r.st.team):''}</div></td>
+        <td style="padding:8px"><b>${E(r.code)}</b><div style="font-size:11px;color:var(--text3)">${w}</div></td>
+        <td style="padding:8px"><span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;background:${r.color}22;color:var(--text);border:1px solid ${r.color}66">${r.icon} ${E(r.label)}</span>${r.note?`<div style="font-size:11px;color:${r.key==='late'?'var(--red)':'var(--text3)'};margin-top:2px">${E(r.note)}</div>`:''}</td>
+        <td style="padding:8px;color:var(--text2)">${sinceT||'–'}</td>
+        <td style="padding:8px;font-variant-numeric:tabular-nums">${r.since?`<span class="liveDur" data-since="${E(r.since)}" data-limit="${r.limit}">–</span>${r.limit?`<div style="font-size:10px;color:var(--text3)">limit ${r.limit} min</div>`:''}`:''}</td>
+        <td style="padding:8px;color:var(--text2)">${fi}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    ${rows.length?'':'<div style="padding:20px;color:var(--text3)">Nobody matches.</div>'}
+    <div style="font-size:11px;color:var(--text3);margin-top:8px">Time in red = over the break allowance (Meal 60 min, Short 20 min). “Not logged in” = shift has started but the agent hasn’t tapped “I have logged in to 3CX”. Based on the status buttons in the left menu, so it is only as accurate as what agents tap.</div>`;
+  liveTick();
+}
+function liveTick(){
+  document.querySelectorAll('#liveBody .liveDur').forEach(el=>{
+    const ms=Date.now()-new Date(el.dataset.since).getTime(); el.textContent=asFmtDur(ms);
+    const lim=+el.dataset.limit; el.style.color=(lim&&ms>lim*60000)?'var(--red)':''; el.style.fontWeight=(lim&&ms>lim*60000)?'700':'';
+  });
 }
 
 // ── Adherence: app status entries are shown inside each agent's activity detail (click a row), next to the 3CX away gaps ──
