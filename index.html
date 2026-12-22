@@ -1043,6 +1043,7 @@ tr.section-drag-over td{border-top:3px solid var(--blue) !important}
         <div style="font-size:12px;color:var(--text2);margin-top:2px">Who is in which state right now — from the status buttons agents tap in the left menu, for everyone on shift today</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select id="livePos" onchange="liveSetPos(this.value)" style="height:30px;padding:0 8px;border:1px solid var(--border2);border-radius:var(--r);font-family:'DM Sans',sans-serif;font-size:12px;background:var(--surface);color:var(--text)"><option value="all">All positions</option></select>
         <input id="liveSearch" type="search" placeholder="Search name…" oninput="liveSetQ(this.value)" style="height:30px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);font-family:'DM Sans',sans-serif;font-size:12px;background:var(--surface);color:var(--text)">
         <span id="liveUpdated" style="font-size:11px;color:var(--text3)"></span>
         <button class="btn" onclick="liveLoad(true)" title="Refresh now">↻ Refresh</button>
@@ -8363,7 +8364,7 @@ async function asLogoutRecord(){
 }
 
 // ── LIVE STATUS: who is in which state right now (TLs / managers) ──
-const _live={log:[],sched:{},timer:null,tick:null,filter:'all',q:'',busy:false,at:null};
+const _live={log:[],sched:{},timer:null,tick:null,filter:'all',q:'',pos:'all',busy:false,at:null};
 const LIVE_LIMITS={'Meal Break (Lunch)':60,'Short Break (Team Break)':20};   // minutes — same as the Adherence allowance
 function liveWin(code){
   if(!code) return null;
@@ -8381,6 +8382,7 @@ async function initLiveStatus(){
   _live.tick=setInterval(liveTick,1000);
 }
 function liveStop(){ clearInterval(_live.timer); clearInterval(_live.tick); _live.timer=_live.tick=null; }
+function liveSetPos(v){ _live.pos=v||'all'; liveRender(); }
 function liveSetQ(v){ _live.q=String(v||'').trim().toLowerCase(); liveRender(); }
 function liveSetFilter(k){ _live.filter=(_live.filter===k?'all':k); liveRender(); }
 async function liveLoad(force){
@@ -8416,6 +8418,7 @@ function liveBuild(){
     else if(lastIO&&lastIO.status==='Logged out'){ key=nowM>=win.end?'ended':'out'; label=nowM>=win.end?'Shift ended':'Logged out'; color='#64748b'; icon='⏻'; since=lastIO.started_at; ord=nowM>=win.end?8:2; }
     else if(nowM<win.start){ key='soon'; label='Not started'; color='#94a3b8'; icon='⏳'; note='Starts '+fmtClock(win.start); ord=7; }
     else if(nowM>=win.end){ key='ended'; label='Shift ended'; color='#94a3b8'; icon='⏻'; note='No log-in recorded'; ord=8; }
+    else if(!CALL_ROLES.has(st.staff_role)){ key='nolog'; label='Not tracked'; color='#94a3b8'; icon='➖'; note='No status tapped'; ord=6; }   // QA, TL, Reporting Exec, managers — may not tap, so no red alert
     else { key='late'; label='Not logged in'; color='#ef4444'; icon='⚠️'; note=(nowM-win.start)+' min after shift start'; ord=1; }
     rows.push({st,code,win,key,label,color,icon,since,note,limit,ord,firstIn:firstIn?firstIn.started_at:null});
   });
@@ -8424,7 +8427,10 @@ function liveBuild(){
 }
 function liveRender(){
   const body=document.getElementById('liveBody'), chips=document.getElementById('liveChips'); if(!body) return;
-  const all=liveBuild(), q=_live.q;
+  const everyone=liveBuild(), q=_live.q;
+  const sel=document.getElementById('livePos');
+  if(sel){ const roles=[...new Set(everyone.map(r=>r.st.staff_role).filter(Boolean))].sort(); const cur=_live.pos; sel.innerHTML='<option value="all">All positions</option>'+roles.map(x=>`<option value="${x.replace(/"/g,'&quot;')}" ${x===cur?'selected':''}>${x.replace(/</g,'&lt;')}</option>`).join(''); }
+  const all=everyone.filter(r=>_live.pos==='all'||r.st.staff_role===_live.pos);
   const rows=all.filter(r=>(!q||String(r.st.name).toLowerCase().includes(q))&&(_live.filter==='all'||r.key===_live.filter));
   // chips = counts per state (always over everyone, so the filter stays visible)
   const cnt={}, meta={}; all.forEach(r=>{ cnt[r.key]=(cnt[r.key]||0)+1; if(!meta[r.key]) meta[r.key]=r; });
@@ -8449,7 +8455,7 @@ function liveRender(){
         <td style="padding:8px;color:var(--text2)">${fi}</td></tr>`; }).join('')}
     </tbody></table></div>
     ${rows.length?'':'<div style="padding:20px;color:var(--text3)">Nobody matches.</div>'}
-    <div style="font-size:11px;color:var(--text3);margin-top:8px">Time in red = over the break allowance (Meal 60 min, Short 20 min). “Not logged in” = shift has started but the agent hasn’t tapped “I have logged in to 3CX”. Based on the status buttons in the left menu, so it is only as accurate as what agents tap.</div>`;
+    <div style="font-size:11px;color:var(--text3);margin-top:8px">Time in red = over the break allowance (Meal 60 min, Short 20 min). “Not logged in” (red) = an agent whose shift has started but hasn’t tapped “I have logged in to 3CX”. QA, TLs, Reporting Exec and managers show “Not tracked” in grey until they tap. Based on the status buttons in the left menu, so it is only as accurate as what agents tap.</div>`;
   liveTick();
 }
 function liveTick(){
