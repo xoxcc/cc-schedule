@@ -8294,6 +8294,8 @@ async function asLoad(){
     _as.rows=data||[]; _as.open=_as.rows.find(r=>!r.ended_at&&AS_BY[r.status])||null;
   }catch(e){ console.warn('status log',e); }
 }
+// same wording as Live status: livechat shifts show 'On livechat', everyone else 'Online'
+function asIsLC(){ try{ const n=new Date(); return isLCShift(schedData[_as.staffId+'_'+n.getDate()+'_'+n.getFullYear()+'-'+(n.getMonth()+1)]||''); }catch(_){ return false; } }
 function asState(){
   const last=[..._as.rows].reverse().find(r=>r.status==='Logged in'||r.status==='Logged out');
   const loggedIn=last&&last.status==='Logged in';
@@ -8303,7 +8305,7 @@ function asRender(){
   const f=document.getElementById('statusFab'), p=document.getElementById('statusPanel'); if(!f) return;
   const {loggedIn}=asState();
   if(_as.open){ const d=AS_BY[_as.open.status]; f.style.background=d.color+'22'; f.innerHTML=`<span class="snav-icon">${d.icon}</span><span>${_as.open.status.split(' (')[0]}</span><span id="statusTimer" style="margin-left:auto;font-variant-numeric:tabular-nums;color:var(--text2);font-size:12px"></span>`; }
-  else if(loggedIn){ f.style.background='#22c55e22'; f.innerHTML='<span class="snav-icon">🟢</span><span>On calls</span>'; }
+  else if(loggedIn){ f.style.background='#22c55e22'; f.innerHTML='<span class="snav-icon">'+(asIsLC()?'💬':'🟢')+'</span><span>'+(asIsLC()?'On livechat':'Online')+'</span>'; }
   else { f.style.background=''; f.innerHTML='<span class="snav-icon">⚪</span><span>Not logged in</span>'; }
   asTick();
   if(p&&p.style.display!=='none') asRenderPanel();
@@ -8319,7 +8321,7 @@ function asRenderPanel(){
     ${AGENT_STATUS.filter(x=>x.grp==='Idle').map(btn).join('')}
     <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text3);margin:6px 0 4px">Productivity idle</div>
     ${AGENT_STATUS.filter(x=>x.grp!=='Idle').map(btn).join('')}
-    ${_as.open?`<button onclick="asBack()" style="width:100%;padding:10px;margin:4px 0;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">✔ Back on calls <span id="statusPanelTimer" style="font-weight:500;opacity:.85"></span></button>`:''}
+    ${_as.open?`<button onclick="asBack()" style="width:100%;padding:10px;margin:4px 0;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">✔ Back online <span id="statusPanelTimer" style="font-weight:500;opacity:.85"></span></button>`:''}
     ${loggedIn?`<button onclick="asLogout()" style="width:100%;padding:9px;margin-top:6px;border:1px solid var(--red);border-radius:10px;background:transparent;color:var(--red);font-weight:600;font-size:12px;cursor:pointer;font-family:inherit">⏻ I have logged out of 3CX (sign out)</button>`:''}`;
   asTick();
 }
@@ -8348,7 +8350,7 @@ async function asStart(status){
     toast((AS_BY[status].icon)+' '+status+' started','ok');
   } finally{ _as.busy=false; }
 }
-async function asBack(){ if(_as.busy) return; _as.busy=true; try{ await asCloseOpen(); asRender(); toast('Back on calls','ok'); } finally{ _as.busy=false; } }
+async function asBack(){ if(_as.busy) return; _as.busy=true; try{ await asCloseOpen(); asRender(); toast('Back online','ok'); } finally{ _as.busy=false; } }
 async function asLogout(){
   if(_as.busy) return;
   if(_as.open&&!confirm('You are still on "'+_as.open.status+'". Sign out now?')) return;
