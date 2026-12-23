@@ -11517,11 +11517,10 @@ function openBreakSwapRequest(){
   const todayDay=today.getDate();
   const monthDays=Array.from({length:dim(cy,cm)},(_,i)=>i+1);
   const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  const sameRoleStaff=staffList.filter(s=>s.staff_role===myRole&&s.id!==myId);
 
   const box=document.getElementById('modalBox');
   box.innerHTML=`<h3>⇄ Swap break request</h3>
-  <div class="msub">Request to swap your break time with a ${myRole} colleague</div>
+  <div class="msub" id="bswSub">Request to swap your break time with a ${myRole} colleague</div>
   <div class="mf">
     <label>Day</label>
     <select id="bswDay" onchange="updateBreakSwapOptions()" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
@@ -11534,10 +11533,9 @@ function openBreakSwapRequest(){
     <label>My break to swap</label>
     <select id="bswMyBreak" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
     </select>
-    <label>Swap with colleague (${myRole} only)</label>
+    <label id="bswColLbl">Swap with colleague (${myRole} only)</label>
     <select id="bswColleague" onchange="updateBreakSwapOptions()" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
       <option value="">— Select colleague —</option>
-      ${sameRoleStaff.map(s=>`<option value="${s.id}">${s.name}</option>`).join('')}
     </select>
     <label>Their break to swap</label>
     <select id="bswTheirBreak" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
@@ -11561,9 +11559,24 @@ function bswBreaksOf(sid,day){
   return Array.isArray(a)?[...a].filter(b=>b&&b.id).sort((x,y)=>(x.startMins||0)-(y.startMins||0)):[];
 }
 function bswLabel(b){ return `${b.icon||''} ${b.name} · ${b.start||''}–${b.end||''} (${b.duration||''}min)`; }
+// Who I can swap breaks with on a day: same position, plus everyone on a Livechat shift when I am on one too
+function bswColleagues(myId,day){
+  const me=staffList.find(s=>s.id===myId), lc=isLCShift(getS(myId,day,cm,cy));
+  return staffList.filter(s=>s.id!==myId&&(s.staff_role===me?.staff_role||(lc&&isLCShift(getS(s.id,day,cm,cy)))));
+}
 function updateBreakSwapOptions(){
   const myId=currentProfile?.staff_id;
   const day=parseInt(document.getElementById('bswDay')?.value||0);
+  const colSel=document.getElementById('bswColleague');
+  if(colSel){   // the list depends on the chosen day's shifts
+    const keep=colSel.value, list=bswColleagues(myId,day), lc=isLCShift(getS(myId,day,cm,cy));
+    const role=staffList.find(s=>s.id===myId)?.staff_role||'';
+    colSel.innerHTML='<option value="">— Select colleague —</option>'+list.map(s=>`<option value="${s.id}">${s.name}${isLCShift(getS(s.id,day,cm,cy))?' 💬 Livechat':''}</option>`).join('');
+    colSel.value=list.some(s=>String(s.id)===keep)?keep:'';
+    const lbl=document.getElementById('bswColLbl'), sub=document.getElementById('bswSub');
+    if(lbl) lbl.textContent=`Swap with colleague (${lc?'Livechat or '+role:role} only)`;
+    if(sub) sub.textContent=`Request to swap your break time with a ${lc?'Livechat or '+role:role} colleague`;
+  }
   const col=document.getElementById('bswColleague')?.value;
   const mySel=document.getElementById('bswMyBreak'), thSel=document.getElementById('bswTheirBreak'), hint=document.getElementById('bswHint');
   if(!mySel||!thSel) return;
