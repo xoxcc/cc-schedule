@@ -2398,7 +2398,8 @@ async function loadCellWho(sid,day,sh){
     if(!a||a==='system') lines.push(`⚙️ <b>Set by</b> system (import / auto) · ${fmt(setRow.at)}`);
     else lines.push(`👤 <b>Assigned by</b> ${E(a)} · ${fmt(setRow.at)}`);
   } else {
-    lines.push('<span style="color:var(--text3)">No record of who set this (entered before the change log started).</span>');
+    let when=''; try{ const {data:sr}=await sb.from('schedule').select('updated_at').eq('staff_id',sid).eq('month_key',mk).eq('day',day).maybeSingle(); if(sr&&sr.updated_at) when=` Last saved ${fmt(sr.updated_at)}.`; }catch(_){}
+    lines.push(`<span style="color:var(--text3)">No record of who set this — it was entered before the change log started (the first schedule upload).${when}</span>`);
   }
   if(reqMatches&&setRow&&setRow.actor_name&&setRow.actor_name!==req.reviewed_by&&setRow.actor_name!=='system') lines.push(`<span style="color:var(--text3)">Last changed by ${E(setRow.actor_name)} · ${fmt(setRow.at)}</span>`);
   el.innerHTML=lines.join('<br>');
