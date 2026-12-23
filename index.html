@@ -9098,9 +9098,9 @@ function renderCoverage(){
           const sh=getS(s.id,vd.day,vd.month,vd.year);
           const otObj=getOT(s.id,vd.day);
           const lc=isLCShift(sh);
-          if(isLCrow){ if(lc&&isWorkingDuringHour(sh,hour,otObj)){ count++; working.push(uname(s)+' 💬'); trackBreak(s); } return; }
-          if(lc){ if(isWorkingDuringHour(sh,hour,otObj)) lent.push(uname(s)+' → Livechat'); return; }
           const cover=coverRoleAt(s.id,vd.year,vd.month,vd.day,hour);
+          if(isLCrow){ if(lc&&isWorkingDuringHour(sh,hour,otObj)){ if(cover&&cover!=='Livechat'){ lent.push(uname(s)+' → '+cover); return; } count++; working.push(uname(s)+' 💬'); trackBreak(s); } return; }
+          if(lc&&!(cover===pos&&s.staff_role===pos)){ if(isWorkingDuringHour(sh,hour,otObj)) lent.push(uname(s)+' → Livechat'); return; }   // livechat shift: on calls only while on a Support Inbound task
           if(cover&&cover!==pos){ lent.push(uname(s)+' → '+cover); return; }
           if(isWorkingDuringHour(sh,hour,otObj)){
             const offs=offCallInHour(s.id,vd.year,vd.month,vd.day,hour);
