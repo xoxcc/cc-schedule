@@ -3627,7 +3627,7 @@ function renderSchedule(){
               ? `<div class="cell shift-main cell-pending${isApprover2?' editable':''}" 
                   style="background:repeating-linear-gradient(45deg,#fef3c7,#fef3c7 4px,#fde68a 4px,#fde68a 8px);color:#92400e;position:relative"
                   title="${pendTitle}"
-                  ${isApprover2?`onclick="switchTab('requests')"`:''}>
+                  ${isApprover2?`onclick="openPendingModal('${pendKey}')"`:''}>
                   ${pendCode}<div class="cell-pending-dot" style="background:#d97706"></div>
                 </div>`
               : `<div class="cell shift-main ${cls}${(otSplit||otLostHtml)?' ot-split':''}${cellCanAssign?' editable':''}${isCopied?' copied':''}${isFocused?' focused':''}${isSelected?' selected':''}" ${cellStyle} data-sid="${x.id}" data-day="${d}" data-name="${x.name.replace(/"/g,'&quot;')}" title="${cellTitle}" ${cellCanAssign?`
@@ -7337,6 +7337,7 @@ async function renderRequestsTab(){
           <span>Submitted ${since}</span>
           ${r.reviewed_by?`<span>Reviewed by ${r.reviewed_by}</span>`:''}
           ${r.reject_reason?`<span style="color:var(--red)">Reason: ${r.reject_reason}</span>`:''}
+          ${r.review_note&&r.status==='approved'?`<span style="color:var(--green)">Remark: ${String(r.review_note).replace(/</g,'&lt;')}</span>`:''}
         </div>
       </div>
       <div class="req-actions2">
@@ -7710,6 +7711,57 @@ async function approveRequest(rid){
   await loadSchedule();
   await loadPendingRequests(); // clear pending overlay for this cell
   renderRequestsTab();
+}
+
+// ── Approve / reject a pending request straight from the schedule cell (with a remark) ──
+async function openPendingModal(pendKey){
+  const pr=pendingRequestsMap[pendKey]; if(!pr) return;
+  const {data:r}=await sb.from('requests').select('*').eq('id',pr.id).single();
+  if(!r||!['pending','pending_peer'].includes(r.status)){ toast('This request is no longer pending','ok'); await loadPendingRequests(); return; }
+  const [ry,rm]=(r.month_key||'').split('-').map(Number);
+  const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], fmt=(m,d)=>{ const dt=new Date(ry,m-1,d); return `${d} ${MONTHS[m-1].slice(0,3)} (${dow[dt.getDay()]})`; };
+  // other pending days of the same request (same person, leave type and note, consecutive days)
+  let grp=[r];
+  if(r.type==='timeoff'){
+    const {data:sib}=await sb.from('requests').select('*').eq('staff_id',r.staff_id).eq('type','timeoff').eq('shift_requested',r.shift_requested).eq('status','pending').eq('month_key',r.month_key);
+    const same=(sib||[]).filter(x=>(x.note||'')===(r.note||'')).sort((a,b)=>a.day-b.day);
+    const i=same.findIndex(x=>x.id===r.id);
+    if(i>=0){ let a=i,b=i; while(a>0&&same[a-1].day===same[a].day-1) a--; while(b<same.length-1&&same[b+1].day===same[b].day+1) b++; grp=same.slice(a,b+1); }
+  }
+  const staff=staffList.find(x=>x.id===r.staff_id)||allStaff.find(x=>x.id===r.staff_id)||{};
+  const cur=getS(r.staff_id,r.day,rm-1,ry)||'No shift';
+  const offOnly=isOffReqRow(r)&&!isAdminUser();
+  const ids=JSON.stringify(grp.map(x=>x.id));
+  const E=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const box=document.getElementById('modalBox');
+  box.innerHTML=`<h3>Pending request</h3>
+  <div class="msub">${E(r.requester_name||staff.name||'Staff')}${staff.staff_role?' · '+E(staff.staff_role):''}${staff.team?' · Team '+E(staff.team):''}</div>
+  <div style="font-size:13px;line-height:1.7;margin-bottom:10px">
+    <div>Request: <b>${E(r.shift_requested||r.type)}</b>${r.type==='shift_change'?` (from ${E(r.prev_shift||'?')})`:''}</div>
+    <div>Date: <b>${fmt(rm,r.day)}</b> · current: ${E(cur)}</div>
+    ${r.note?`<div>Staff note: <i>${E(r.note)}</i></div>`:''}
+    <div style="color:var(--text3);font-size:11px">Sent ${timeSince(r.created_at)}</div>
+  </div>
+  ${grp.length>1?`<label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px;cursor:pointer"><input type="checkbox" id="pcAll"> Apply to all ${grp.length} days of this request (${fmt(rm,grp[0].day)} – ${fmt(rm,grp[grp.length-1].day)})</label>`:''}
+  ${offOnly?`<div style="font-size:12px;color:var(--amber);margin-bottom:8px">⏳ Off day / Rest day requests are approved by the admin only.</div>`:`
+  <div class="mf"><label>Remark <span style="font-weight:400;color:var(--text3)">(optional — shown with the decision)</span></label>
+    <input id="rejReason" placeholder="e.g. Approved, please swap if short on coverage" style="width:100%;font-family:'DM Sans',sans-serif;font-size:13px;height:34px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)"></div>`}
+  <div class="mbtns">
+    <button class="btn" onclick="closeModal()">${offOnly?'Close':'Cancel'}</button>
+    ${offOnly?'':`<button class="btn btn-red" onclick="pendingDecide('reject',${ids.replace(/"/g,'&quot;')},${r.id})">Reject</button>
+    <button class="btn btn-blue" style="background:var(--green);border-color:var(--green)" onclick="pendingDecide('approve',${ids.replace(/"/g,'&quot;')},${r.id})">✓ Approve</button>`}
+  </div>`;
+  document.getElementById('overlay').classList.add('open');
+}
+async function pendingDecide(action,allIds,thisId){
+  const all=document.getElementById('pcAll')?.checked;
+  const ids=all?allIds:[thisId];
+  const remark=(document.getElementById('rejReason')?.value||'').trim();
+  if(action==='reject'){ await rejectRequest(ids.join(',')); await loadPendingRequests(); return; }
+  closeModal();
+  for(const id of ids){ await approveRequest(id); }
+  if(remark){ await sb.from('requests').update({review_note:remark}).in('id',ids).eq('status','approved'); }
+  await loadPendingRequests();
 }
 
 function openRejectModal(rid){
