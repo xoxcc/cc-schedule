@@ -11050,6 +11050,12 @@ async function renderProfileCard(forceSid){
               ['🪪 Employee ID',   isAdminView ? inp('employee_id',s.employee_id) : txt(s.employee_id)],
               ['📞 3CX Ext',       isAdminView ? inp('cx',s.cx) : txt(s.cx)],
               ['👥 Team',          isAdminView ? sel('team',s.team,[...new Set(staffList.map(x=>x.team).filter(Boolean))]) : txt(s.team)],
+              // Team arrangement before 1 Jan 2027: agents show their former TL, TLs show their former agents
+              ...(s.staff_role==='Team Leader'
+                ? ((s.former_agents||isAdminView)?[['🕘 Former agents <span style="font-size:10px;color:var(--text3)">(until 31 Dec 2026)</span>', isAdminView
+                    ? `<textarea id="pf_former_agents_${s.id}" rows="${Math.max(3,(s.former_agents||'').split('\n').length)}" style="font-size:12px;font-weight:500;text-align:right;border:1px dashed var(--border2);border-radius:var(--r);background:transparent;color:var(--text);outline:none;width:100%;font-family:inherit;resize:vertical">${(s.former_agents||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>`
+                    : `<div style="font-size:12px;font-weight:500;color:var(--text);line-height:1.5">${(s.former_agents||'—').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')}</div>`]]:[])
+                : ((s.former_tl||isAdminView)?[['🕘 Former TL <span style="font-size:10px;color:var(--text3)">(until 31 Dec 2026)</span>', isAdminView ? inp('former_tl',s.former_tl) : txt(s.former_tl)]]:[])),
               ['💼 Position',      isAdminView ? `<select id="pf_staff_role_${s.id}" onchange="roleSelectChanged(this)" style="font-size:12px;font-weight:500;text-align:right;border:none;background:transparent;color:var(--text);outline:none;cursor:pointer;border-bottom:1px dashed var(--border2)">${roleOptionsHtml(s.staff_role)}</select>` : txt(s.staff_role)],
               ['🏢 Agency',        isAdminView ? sel('agency',s.agency||'',['','XOX','PERSOLAPAC']) : txt(s.agency||'—')],
               ['📋 Status',        isAdminView ? sel('position_status',s.position_status,['Permanent','Contract','Probation']) : txt(s.position_status)],
@@ -12483,7 +12489,7 @@ async function saveProfileDetails(staffId){
   // Only send fields that are actually on the card (e.g. Contract end is hidden for Permanent staff —
   // a hidden field must not be saved as blank)
   const updates={};
-  ['employee_id','cx','team','staff_role','agency','renewal_date','position_status','work_mode','birth_date','contract_start','contract_end','last_working_date','employment_status'].forEach(f=>{
+  ['employee_id','cx','team','staff_role','agency','renewal_date','position_status','work_mode','birth_date','contract_start','contract_end','last_working_date','employment_status','former_tl','former_agents'].forEach(f=>{
     const el=document.getElementById('pf_'+f+'_'+staffId);
     if(el) updates[f]=(el.value||'').trim()||null;
   });
