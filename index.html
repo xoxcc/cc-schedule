@@ -1003,13 +1003,9 @@ tr.section-drag-over td{border-top:3px solid var(--blue) !important}
           <option value="">Select day…</option>
         </select>
         <!-- Position filter -->
-        <select id="breakPosFilter" onchange="renderBreaksTab()" style="font-family:'DM Sans',sans-serif;font-size:12px;height:30px;padding:0 10px;border:0.5px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
-          <option value="">All positions</option>
-        </select>
+        <div id="breakPosFilter" class="msf" data-ph="All positions" data-cb="renderBreaksTab" style="position:relative;display:inline-block"></div>
         <!-- Shift type filter -->
-        <select id="breakShiftFilter" onchange="renderBreaksTab()" style="font-family:'DM Sans',sans-serif;font-size:12px;height:30px;padding:0 10px;border:0.5px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
-          <option value="">All shifts</option>
-        </select>
+        <div id="breakShiftFilter" class="msf" data-ph="All shifts" data-cb="renderBreaksTab" style="position:relative;display:inline-block"></div>
         <!-- Swap break button for staff -->
         <button id="swapBreakBtn" onclick="openBreakSwapRequest()" style="display:none;font-size:12px;height:30px;padding:0 12px;border:0.5px solid var(--purple-bd);border-radius:var(--r);background:var(--purple-bg);color:var(--purple);cursor:pointer;font-family:'DM Sans',sans-serif;font-weight:500">
           ⇄ Swap my break
@@ -1117,12 +1113,8 @@ tr.section-drag-over td{border-top:3px solid var(--blue) !important}
         <select id="taskDayFilter" onchange="renderTasksTab()" style="font-family:'DM Sans',sans-serif;font-size:12px;height:30px;padding:0 10px;border:0.5px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text);min-width:140px">
           <option value="">Select day…</option>
         </select>
-        <select id="taskPosFilter" onchange="renderTasksTab()" style="font-family:'DM Sans',sans-serif;font-size:12px;height:30px;padding:0 10px;border:0.5px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
-          <option value="">All positions</option>
-        </select>
-        <select id="taskShiftFilter" onchange="renderTasksTab()" style="font-family:'DM Sans',sans-serif;font-size:12px;height:30px;padding:0 10px;border:0.5px solid var(--border2);border-radius:var(--r);background:var(--surface);color:var(--text)">
-          <option value="">All shifts</option>
-        </select>
+        <div id="taskPosFilter" class="msf" data-ph="All positions" data-cb="renderTasksTab" style="position:relative;display:inline-block"></div>
+        <div id="taskShiftFilter" class="msf" data-ph="All shifts" data-cb="renderTasksTab" style="position:relative;display:inline-block"></div>
         <button class="btn" id="dutyBtn" onclick="openDuties()" style="display:none;font-weight:500">📋 Weekly duties</button>
         <button class="btn" id="addTaskBtn" onclick="openAddTaskModal()" style="display:none;background:var(--amber-bg);color:var(--amber);border-color:var(--amber-bd);font-weight:500">+ Assign task</button>
         <button class="btn btn-blue" onclick="renderTasksTab()">↻ Refresh</button>
@@ -9993,6 +9985,31 @@ function printBreakSchedule(day,dateStr){
 }
 
 // ── Save break rules in settings ──
+// ── Multi-select filter (tick several) — behaves like a <select>: element.value = "A,B" ("" = all) ──
+function msBuild(id,opts){
+  const el=document.getElementById(id); if(!el) return;
+  const prev=new Set((el.value||'').split(',').filter(Boolean));
+  el._sel=new Set(opts.map(o=>String(o.v)).filter(v=>prev.has(v)));
+  el._opts=opts;
+  Object.defineProperty(el,'value',{configurable:true,get(){ return [...el._sel].join(','); },set(v){ el._sel=new Set(String(v||'').split(',').filter(Boolean)); msPaint(el); }});
+  msPaint(el);
+}
+function msPaint(el){
+  const ph=el.dataset.ph||'All', sel=[...el._sel];
+  const label=!sel.length?ph:(sel.length<=2?sel.join(', '):sel.length+' selected');
+  const open=el._open;
+  el.innerHTML=`<button type="button" onclick="msToggle('${el.id}',event)" style="font-family:'DM Sans',sans-serif;font-size:12px;height:30px;padding:0 10px;border:0.5px solid ${sel.length?'var(--blue)':'var(--border2)'};border-radius:var(--r);background:${sel.length?'var(--blue-bg)':'var(--surface)'};color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:6px;max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="overflow:hidden;text-overflow:ellipsis">${label.replace(/</g,'&lt;')}</span><span style="font-size:9px;opacity:.6">▾</span></button>
+  ${open?`<div onclick="event.stopPropagation()" style="position:absolute;z-index:60;top:34px;left:0;min-width:230px;max-height:300px;overflow:auto;background:var(--surface);border:1px solid var(--border2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px">
+    <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:12px;cursor:pointer;border-radius:6px;font-weight:600"><input type="checkbox" ${!sel.length?'checked':''} onchange="msClear('${el.id}')"> ${ph}</label>
+    ${el._opts.map(o=>`<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:12px;cursor:pointer;border-radius:6px;${o.color?`background:${o.color}22;`:''}margin-top:2px"><input type="checkbox" ${el._sel.has(String(o.v))?'checked':''} onchange="msPick('${el.id}','${String(o.v).replace(/'/g,"\\'")}',this.checked)">${o.color?`<span style="width:10px;height:10px;border-radius:3px;background:${o.color};flex:none"></span>`:''}<span>${String(o.label).replace(/</g,'&lt;')}</span></label>`).join('')}
+  </div>`:''}`;
+}
+function msToggle(id,ev){ ev.stopPropagation(); const el=document.getElementById(id); const was=el._open; document.querySelectorAll('.msf').forEach(x=>{ if(x._open){ x._open=false; msPaint(x); } }); el._open=!was; msPaint(el); }
+function msFire(el){ msPaint(el); try{ (new Function(el.dataset.cb+'()'))(); }catch(e){ console.warn(e); } }
+function msPick(id,v,on){ const el=document.getElementById(id); if(on) el._sel.add(v); else el._sel.delete(v); el._open=true; msFire(el); }
+function msClear(id){ const el=document.getElementById(id); el._sel=new Set(); el._open=true; msFire(el); }
+document.addEventListener('click',()=>{ document.querySelectorAll('.msf').forEach(x=>{ if(x._open){ x._open=false; msPaint(x); } }); });
+
 // ── BREAKS TAB ──
 function initBreaksTab(){
   const dayFil=document.getElementById('breakDayFilter');
@@ -10014,32 +10031,11 @@ function initBreaksTab(){
     dayFil.innerHTML=opts;
   }
 
-  // Repopulate position filter every time
-  if(posFil){
-    const current=posFil.value;
-    posFil.innerHTML='<option value="">All positions</option>';
-    [...new Set(staffList.map(s=>s.staff_role).filter(Boolean))].sort().forEach(p=>{
-      const o=document.createElement('option');
-      o.value=p;o.textContent=p;
-      if(p===current) o.selected=true;
-      posFil.appendChild(o);
-    });
-  }
+  // Repopulate position filter every time (multi-select)
+  if(posFil) msBuild('breakPosFilter',[...new Set(staffList.map(s=>s.staff_role).filter(Boolean))].sort().map(p=>({v:p,label:p})));
 
-  // Populate shift filter from shiftTypes
-  const shiftFil=document.getElementById('breakShiftFilter');
-  if(shiftFil){
-    const currentSh=shiftFil.value;
-    shiftFil.innerHTML='<option value="">All shifts</option>';
-    shiftTypes.forEach(st=>{
-      const o=document.createElement('option');
-      o.value=st.code;
-      o.textContent=`${st.code} — ${st.label}`;
-      o.style.background=st.color;
-      if(st.code===currentSh) o.selected=true;
-      shiftFil.appendChild(o);
-    });
-  }
+  // Populate shift filter from shiftTypes (multi-select)
+  if(document.getElementById('breakShiftFilter')) msBuild('breakShiftFilter',shiftTypes.map(st=>({v:st.code,label:`${st.code} — ${st.label}`,color:st.color})));
 
   renderBreaksTab();
 }
@@ -10086,8 +10082,8 @@ function renderBreaksTab(){
     const sh=getS(s.id,dayVal,cm,cy);
     return sh&&!['AL','RL','MC','EL','PH'].includes(sh);
   });
-  if(posFilter) onShift=onShift.filter(s=>s.staff_role===posFilter);
-  if(shiftFilter) onShift=onShift.filter(s=>getS(s.id,dayVal,cm,cy)===shiftFilter);
+  if(posFilter) { const _ps=posFilter.split(','); onShift=onShift.filter(s=>_ps.includes(s.staff_role)); }
+  if(shiftFilter) { const _ss=shiftFilter.split(','); onShift=onShift.filter(s=>_ss.includes(getS(s.id,dayVal,cm,cy))); }
   // All staff can VIEW everyone's breaks — agents just can't edit others
   // (edit is controlled by the Assign button visibility)
 
@@ -13103,12 +13099,9 @@ async function initTasksTab(){
     dayFil.innerHTML=opts; dayFil.dataset.mk=mkNow;
   }
   const posFil=document.getElementById('taskPosFilter');
-  if(posFil){ const cur=posFil.value;
-    posFil.innerHTML='<option value="">All positions</option>'+[...new Set(staffList.map(s=>s.staff_role).filter(Boolean))].sort()
-      .map(p=>`<option value="${p}" ${p===cur?'selected':''}>${p}</option>`).join(''); }
+  if(posFil) msBuild('taskPosFilter',[...new Set(staffList.map(s=>s.staff_role).filter(Boolean))].sort().map(p=>({v:p,label:p})));
   const shFil=document.getElementById('taskShiftFilter');
-  if(shFil){ const cur=shFil.value;
-    shFil.innerHTML='<option value="">All shifts</option>'+shiftTypes.map(st=>`<option value="${st.code}" ${st.code===cur?'selected':''}>${st.code} — ${st.label}</option>`).join(''); }
+  if(shFil) msBuild('taskShiftFilter',shiftTypes.map(st=>({v:st.code,label:`${st.code} — ${st.label}`,color:st.color})));
   renderTasksTab();
 }
 
@@ -13157,8 +13150,8 @@ async function renderTasksTab(){
 
   const OFF=new Set(['AL','RL','MC','MCR','MCP','EL','ELP','ELR','PH','O','OD','RD','UL','CL','HOSP']);
   let rows=staffList.filter(s=>{ const sh=getS(s.id,dayVal,cm,cy); return (sh&&!OFF.has(sh))||byStaff[s.id]; });
-  if(posFilter) rows=rows.filter(s=>s.staff_role===posFilter);
-  if(shiftFilter) rows=rows.filter(s=>getS(s.id,dayVal,cm,cy)===shiftFilter);
+  if(posFilter) { const _ps=posFilter.split(','); rows=rows.filter(s=>_ps.includes(s.staff_role)); }
+  if(shiftFilter) { const _ss=shiftFilter.split(','); rows=rows.filter(s=>_ss.includes(getS(s.id,dayVal,cm,cy))); }
 
   if(summary){
     const onShift=rows.filter(s=>{const sh=getS(s.id,dayVal,cm,cy);return sh&&!OFF.has(sh);}).length;
