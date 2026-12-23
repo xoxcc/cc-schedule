@@ -2373,6 +2373,36 @@ async function runHistoryReport(){
   btn.disabled=false;
 }
 // per-cell history inside the shift window
+// ── Who set this cell and when: applied by / approved by (requests) or assigned by (change log) ──
+async function loadCellWho(sid,day,sh){
+  const el=document.getElementById('cellWho'); if(!el) return;
+  const mk=cy+'-'+(cm+1);
+  const E=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const fmt=iso=>iso?new Date(iso).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+  const [rq,au]=await Promise.all([
+    sb.from('requests').select('*').eq('staff_id',sid).eq('month_key',mk).eq('day',day).eq('status','approved').order('reviewed_at',{ascending:false}).limit(1),
+    sb.from('schedule_audit').select('*').eq('staff_id',sid).eq('month_key',mk).eq('day',day).not('action','in','(task_add,task_remove,task_edit)').order('at',{ascending:false}).limit(8)
+  ]);
+  const req=(rq.data||[])[0]||null;
+  // the change that put the current shift there
+  const rows=(au.data||[]);
+  const setRow=rows.find(a=>(a.new_shift||'')===(sh||'')&&(a.old_shift||'')!==(a.new_shift||''))||rows.find(a=>(a.new_shift||'')===(sh||''))||null;
+  const lines=[];
+  const reqMatches=!!req&&!!req.shift_requested&&req.shift_requested===sh;   // only when the approved request is what is on the cell now
+  if(reqMatches){
+    const who=req.requester_name||((allStaff.find(x=>x.id===req.staff_id)||{}).name)||'Staff';
+    lines.push(`📝 <b>Applied by</b> ${E(who)} · ${fmt(req.created_at)}${req.shift_requested?` (${E(req.shift_requested)})`:''}`);
+    lines.push(`✅ <b>Approved by</b> ${E(req.reviewed_by||'—')} · ${fmt(req.reviewed_at)}${req.review_note?` — “${E(req.review_note)}”`:''}`);
+  } else if(setRow){
+    const a=setRow.actor_name||'';
+    if(!a||a==='system') lines.push(`⚙️ <b>Set by</b> system (import / auto) · ${fmt(setRow.at)}`);
+    else lines.push(`👤 <b>Assigned by</b> ${E(a)} · ${fmt(setRow.at)}`);
+  } else {
+    lines.push('<span style="color:var(--text3)">No record of who set this (entered before the change log started).</span>');
+  }
+  if(reqMatches&&setRow&&setRow.actor_name&&setRow.actor_name!==req.reviewed_by&&setRow.actor_name!=='system') lines.push(`<span style="color:var(--text3)">Last changed by ${E(setRow.actor_name)} · ${fmt(setRow.at)}</span>`);
+  el.innerHTML=lines.join('<br>');
+}
 async function loadCellHistory(sid,day){
   const el=document.getElementById('cellHist'); if(!el) return;
   const rows=await fetchAudit({sid,mk:cy+'-'+(cm+1),day,limit:10});
@@ -6733,6 +6763,7 @@ function openShiftModal(sid, day, name){
   box.innerHTML=`
     <h3>Assign — day ${day}</h3>
     <div class="msub">${name}${sh?` <span style="font-size:11px;background:var(--surface2);padding:2px 8px;border-radius:20px;margin-left:4px">Current: ${sh}</span>`:''}</div>
+    ${(sh&&!viewerRestricted())?`<div id="cellWho" style="margin:-2px 0 12px;padding:8px 10px;background:var(--surface2);border-radius:var(--r);font-size:12px;line-height:1.6;color:var(--text2)">Loading who set this…</div>`:''}
     <div class="mf">
       <div style="font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Shifts</div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;padding:12px;background:var(--surface2);border-radius:var(--r)">
@@ -6770,7 +6801,7 @@ function openShiftModal(sid, day, name){
       </div>
     </div>
     <div class="mbtns"><button class="btn" onclick="closeModal()">Close</button></div>`;
-  document.getElementById('overlay').classList.add('open'); try{absHydrate();}catch(_){}
+  document.getElementById('overlay').classList.add('open'); try{absHydrate();}catch(_){} try{ loadCellWho(sid,day,sh); }catch(_){}
   // Don't auto-focus remark field — user may just want to assign shift
 }
 
