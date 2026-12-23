@@ -1495,11 +1495,30 @@ const TOFFS=[{v:'AL',bg:'#22c55e',fg:'#fff'},{v:'MC',bg:'#eab308',fg:'#111'},{v:
 const _today=new Date();let cy=_today.getFullYear(),cm=_today.getMonth(),currentUser=null,currentProfile=null,staffList=[],schedData={},otData={},otLost={};
 // allStaff = every staff record; staffList = only those still employed in the month being viewed
 let allStaff=[], lwdMap={};
+// ── Team by month: staff.team is the base team; staff.team_changes = [{from:'2027-01-01',team:'Asriza'}] switches it from that date.
+// The Schedule shows the team that applies to the first day of the month being viewed; December keeps the old TL, January shows the new one.
+function applyTeams(ref){
+  (allStaff||[]).forEach(s=>{
+    if(!('_tb' in s)) s._tb=s.team;
+    const ch=(Array.isArray(s.team_changes)?s.team_changes:[]).filter(c=>c&&c.from&&c.from<=ref).sort((a,b)=>a.from<b.from?-1:1);
+    s.team=ch.length?ch[ch.length-1].team:s._tb;
+  });
+}
+// DB fields to write when someone edits a team while viewing a month: edits the change in force, or the base team if none.
+function teamWrite(x,newTeam){
+  const vds=getViewDays(), f=vds[0]||{year:cy,month:cm,day:1};
+  const ref=`${f.year}-${String(f.month+1).padStart(2,'0')}-${String(f.day).padStart(2,'0')}`;
+  const ch=Array.isArray(x.team_changes)?x.team_changes.map(c=>({...c})):[];
+  let idx=-1; ch.forEach((c,i)=>{ if(c.from<=ref&&(idx<0||c.from>ch[idx].from)) idx=i; });
+  if(idx>=0){ ch[idx].team=newTeam; x.team_changes=ch; x.team=newTeam; return {team_changes:ch}; }
+  x._tb=newTeam; x.team=newTeam; return {team:newTeam};
+}
 function refreshActiveStaff(){
   if(!allStaff.length&&staffList.length) allStaff=staffList.slice();
   const vds=getViewDays(); const f=vds[0]||{year:cy,month:cm,day:1};
   const firstDay=`${f.year}-${String(f.month+1).padStart(2,'0')}-${String(f.day).padStart(2,'0')}`;
   lwdMap={};
+  applyTeams(firstDay);
   allStaff.forEach(x=>{ if(x.last_working_date&&(x.employment_status||'Resigned')==='Resigned') lwdMap[x.id]=String(x.last_working_date).slice(0,10); });
   staffList=allStaff.filter(x=>!lwdMap[x.id]||lwdMap[x.id]>=firstDay);
 }
@@ -3661,12 +3680,13 @@ async function setField(sid,field,val){
   const x=staffList.find(s=>s.id===sid);if(!x)return;
 
   // Update staff table
-  const {error}=await sb.from('staff').update({[field]:val}).eq('id',sid);
+  const patch=(field==='team')?teamWrite(x,val):{[field]:val};
+  const {error}=await sb.from('staff').update(patch).eq('id',sid);
   if(error){toast('Error: '+error.message,'err');return;}
   x[field]=val; // update local cache
 
-  // Sync to app_users if linked
-  const u=appUsersList.find(u=>u.staff_id===sid);
+  // Sync to app_users if linked (a month-specific team change leaves the login's team alone)
+  const u=('team_changes' in patch)?null:appUsersList.find(u=>u.staff_id===sid);
   if(u){
     const userField=field==='staff_role'?'staff_role':field; // same field name
     await sb.from('app_users').update({[userField]:val}).eq('id',u.id);
@@ -4098,7 +4118,8 @@ async function doEditStaff(sid){
   const emp={employment_status:document.getElementById('eES')?.value||'Active', last_working_date:document.getElementById('eLWD')?.value||null};
   const chk=checkEmployment(emp); if(chk){ document.getElementById('eErr').textContent=chk; return; }
   const {employment_status,last_working_date}=emp;
-  const {error}=await sb.from('staff').update({name,employee_id,cx,team,staff_role,employment_status,last_working_date}).eq('id',sid);
+  const _tp=(team!==x.team)?teamWrite(x,team):{};   // unchanged team: leave base / month changes alone
+  const {error}=await sb.from('staff').update({name,employee_id,cx,staff_role,employment_status,last_working_date,..._tp}).eq('id',sid);
   if(error){document.getElementById('eErr').textContent='Error: '+error.message;return;}
 
   // Update local staffList immediately
@@ -4108,7 +4129,7 @@ async function doEditStaff(sid){
   // Also sync to app_users if linked
   const u=appUsersList.find(u=>u.staff_id===sid);
   if(u){
-    await sb.from('app_users').update({display_name:name,team,staff_role}).eq('id',u.id);
+    await sb.from('app_users').update(('team_changes' in _tp)?{display_name:name,staff_role}:{display_name:name,team,staff_role}).eq('id',u.id);   // a month-specific team change leaves the login's team alone
     u.display_name=name; u.team=team; u.staff_role=staff_role;
   }
 
@@ -12489,6 +12510,8 @@ async function saveProfileDetails(staffId){
     const el=document.getElementById('pf_'+f+'_'+staffId);
     if(el) updates[f]=(el.value||'').trim()||null;
   });
+  { const _cx=staffList.find(x=>x.id===staffId)||allStaff.find(x=>x.id===staffId)||null;
+    if(_cx&&'team' in updates){ if(updates.team===_cx.team) delete updates.team; else { const _tp=teamWrite(_cx,updates.team); delete updates.team; Object.assign(updates,_tp); } } }
   { const cur=staffList.find(x=>x.id===staffId)||allStaff.find(x=>x.id===staffId)||{};
     const merged={...cur,...updates};
     if(merged.position_status==='Contract'&&merged.contract_end) updates.al_entitlement=contractAL(merged).total; }
