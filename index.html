@@ -9965,7 +9965,7 @@ function openBreakOverride(staffId, day, name){
   const _ovN=(breakOverrides[staffId+'_'+day+'_'+mk]||[]).length;   // an empty saved plan opens as normal (not every break skipped)
   brRows=full.map(ab=>{ const c=cur.find(x=>x.name===ab.name); return c?{...c,skip:false}:{...ab,skip:hasOverride&&_ovN>0}; })
     .concat(cur.filter(c=>!full.some(ab=>ab.name===c.name)).map(c=>({...c,skip:false})));
-  if(!brRows.some(brIsShort)&&getShiftStart(sh)!=null&&isCallStaff(staffList.find(x=>String(x.id)===String(staffId))||{},sh)){   // Short Break is always listed (skipped until the TL ticks it)
+  if(!brRows.some(brIsShort)&&getShiftStart(sh)!=null&&(isCallStaff(staffList.find(x=>String(x.id)===String(staffId))||{},sh)||isLCShift(sh))){   // Short Break is always listed (skipped until the TL ticks it)
     const sr=breakRuleOf('short'), st0=Math.min((getShiftStart(sh)||480)+240,16*60), p2=n=>String(n).padStart(2,'0');
     brRows.push({id:sr.id,name:sr.name,icon:sr.icon,color:sr.color,duration:sr.duration,start:p2(Math.floor(st0/60))+':'+p2(st0%60),end:p2(Math.floor((st0+sr.duration)/60))+':'+p2((st0+sr.duration)%60),startMins:st0,endMins:st0+sr.duration,skip:true});
   }
