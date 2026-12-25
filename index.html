@@ -9220,6 +9220,11 @@ function renderCoverage(){
             count++;
             working.push(uname(s)+' 🎧 ('+(s.staff_role||'support')+')'+otTag(s.id));
             trackBreak(s);
+          } else if(pos==='Inbound Agent'&&s.staff_role==='Quality Assurance'&&!LEAVE_NO_OT.has(getS(s.id,vd.day,vd.month,vd.year))&&!coverRoleAt(s.id,vd.year,vd.month,vd.day,hour)&&otTag(s.id)){
+            // QA overtime (e.g. 5PM–7PM) is taken on the inbound queue, so it counts in Inbound coverage
+            count++;
+            working.push(uname(s)+' 🎧 (QA)'+otTag(s.id));
+            trackBreak(s);
           }
         });
         const total=posStaff.length;
