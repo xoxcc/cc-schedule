@@ -929,6 +929,7 @@ tr.section-drag-over td{border-top:3px solid var(--blue) !important}
     <input type="hidden" id="reqTypeFilter" value="">
     <!-- Type chips: All / Leave / Swap (counts follow the status tab above) -->
     <div id="reqTypeBar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"></div>
+    <div style="margin-bottom:12px"><input id="reqSearch" type="search" placeholder="🔍 Search name…" autocomplete="off" oninput="reqSearchDebounced()" style="width:100%;max-width:320px;font-size:12px;padding:7px 12px;border:1px solid var(--border);border-radius:20px;background:var(--surface);color:var(--text)"></div>
     <div id="reqList"></div>
   </div>
 
@@ -7228,9 +7229,12 @@ async function renderRequestsTab(){
   }
 
   // Filter for current tab
-  const statusFiltered=statusFilter==='pending'
+  const _q=(document.getElementById('reqSearch')?.value||'').trim().toLowerCase();
+  const _nameOf=r=>{ const a=staffList.find(x=>x.id===r.staff_id)||allStaff.find(x=>x.id===r.staff_id), b=r.swap_with_staff_id?(staffList.find(x=>x.id===r.swap_with_staff_id)||allStaff.find(x=>x.id===r.swap_with_staff_id)):null; return ((r.requester_name||'')+' '+(a?a.name:'')+' '+(b?b.name:'')).toLowerCase(); };
+  const _byName=a=>_q?a.filter(r=>_q.split(/\s+/).every(w=>_nameOf(r).includes(w))):a;
+  const statusFiltered=_byName(statusFilter==='pending'
     ?allRequests.filter(r=>r.status==='pending'||r.status==='pending_peer'||r.status==='cancel_pending')
-    :statusFilter?allRequests.filter(r=>r.status===statusFilter):allRequests;
+    :statusFilter?allRequests.filter(r=>r.status===statusFilter):allRequests);
 
   // Split by request kind: Leave (time-off) / Swap (shift, OT and break swaps) / Other (shift changes)
   const catOf=r=>r.type==='timeoff'?'leave':(['swap','ot_swap','ot_offer','break_swap'].includes(r.type)?'swap':'other');
@@ -7252,8 +7256,8 @@ async function renderRequestsTab(){
 
   if(!filtered.length){
     list.innerHTML=`<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px">
-      No ${statusFilter||''} ${typeFilter||''} requests found.<br>
-      <button class="btn" style="margin-top:10px" onclick="document.getElementById('reqStatusFilter').value='';document.getElementById('reqTypeFilter').value='';renderRequestsTab()">Show all requests</button>
+      No ${statusFilter||''} ${typeFilter||''} requests found${_q?' for "'+_q.replace(/</g,'&lt;')+'"':''}.<br>
+      <button class="btn" style="margin-top:10px" onclick="document.getElementById('reqStatusFilter').value='';document.getElementById('reqTypeFilter').value='';document.getElementById('reqSearch').value='';renderRequestsTab()">Show all requests</button>
     </div>`;
     return;
   }
@@ -7405,6 +7409,8 @@ async function renderRequestsTab(){
   }
 }
 
+let _reqSearchT;
+function reqSearchDebounced(){ clearTimeout(_reqSearchT); _reqSearchT=setTimeout(renderRequestsTab,250); }
 function setReqType(t){
   const el=document.getElementById('reqTypeFilter'); if(el) el.value=t;
   renderRequestsTab();
