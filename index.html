@@ -7160,6 +7160,19 @@ async function refreshRequestBadge(){
   }
 }
 
+// Shift of a person on a given day of the REQUEST's month (not whichever month is open on screen)
+const reqMonthCache={};
+async function ensureReqMonths(mks){
+  for(const mk of [...new Set(mks.filter(Boolean))]){
+    if(reqMonthCache[mk]) continue;
+    const {data}=await fetchScheduleMonth(mk,'staff_id,day,shift'); const o={};
+    (data||[]).forEach(r=>{ o[r.staff_id+'_'+r.day]=r.shift; }); reqMonthCache[mk]=o;
+  }
+}
+function reqCur(sid,day,mk){
+  const k=schedData[sid+'_'+day+'_'+mk]; if(k) return k;
+  const c=reqMonthCache[mk]; return c?(c[sid+'_'+day]||''):'';
+}
 async function renderRequestsTab(){
   const list=document.getElementById('reqList');
   if(!list) return;
@@ -7205,6 +7218,7 @@ async function renderRequestsTab(){
   }
 
   allRequests=data||[];
+  await ensureReqMonths(allRequests.filter(r=>['pending','pending_peer'].includes(r.status)).flatMap(r=>[r.month_key,r.swap_with_month_key]));
   updateReqBadge();
   const subtitleEl=document.getElementById('reqTabSubtitle');
   if(subtitleEl){
@@ -7264,7 +7278,7 @@ async function renderRequestsTab(){
     if(isApprover&&g.items.some(isOffReqRow)&&!isAdminUser()){ act+=`<span style="font-size:11px;color:var(--amber)">⏳ Waiting for admin approval</span>`; }
     else if(isApprover){ act+=`<button class="btn" style="background:var(--green-bg);color:var(--green);border-color:var(--green-bd);height:28px;font-size:11px" onclick="approveGroup(${ids})">✓ Approve all ${g.ids.length}</button><button class="btn btn-red" style="height:28px;font-size:11px" onclick="openRejectModal('${g.ids.join(',')}')">✕ Reject all</button>`; }
     if(own) act+=`<button class="btn" style="height:28px;font-size:11px;color:var(--text2)" onclick="withdrawGroup(${ids})">↩ Withdraw all</button>`;
-    const days=g.items.map(x=>`<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11px"><span style="min-width:90px">${fmt(x)}</span><span style="color:var(--text3)">current: ${getS(x.staff_id,x.day)||'No shift'}</span>${isApprover?`<button class="btn" style="height:22px;font-size:10px;padding:0 8px" onclick="approveRequest('${x.id}')">✓</button><button class="btn btn-red" style="height:22px;font-size:10px;padding:0 8px" onclick="openRejectModal('${x.id}')">✕</button>`:''}</div>`).join('');
+    const days=g.items.map(x=>`<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11px"><span style="min-width:90px">${fmt(x)}</span><span style="color:var(--text3)">current: ${reqCur(x.staff_id,x.day,x.month_key)||'No shift'}</span>${isApprover?`<button class="btn" style="height:22px;font-size:10px;padding:0 8px" onclick="approveRequest('${x.id}')">✓</button><button class="btn btn-red" style="height:22px;font-size:10px;padding:0 8px" onclick="openRejectModal('${x.id}')">✕</button>`:''}</div>`).join('');
     return `<div class="req-card2 pending">
       <div class="req-icon">📅</div>
       <div class="req-body2">
@@ -7290,8 +7304,8 @@ async function renderRequestsTab(){
     const _swY=parseInt(_swMK.split('-')[0])||_yr, _swM=(parseInt(_swMK.split('-')[1])||(_mo+1))-1;
     const swMonthName=MONTHS[_swM]||monthName;
     const swDayName=r.swap_with_day?dow[(fday(_swY,_swM)+r.swap_with_day-1)%7]:'';
-    const myShift=r.day&&staff?getS(staff.id,r.day)||'No shift':'';
-    const theirShift=r.swap_with_day&&swStaff?(r.swap_with_month_key&&r.swap_with_month_key!==r.month_key?(schedData[swStaff.id+'_'+r.swap_with_day+'_'+r.swap_with_month_key]||''):(getS(swStaff.id,r.swap_with_day)||'No shift')):'';
+    const myShift=r.day&&staff?reqCur(staff.id,r.day,r.month_key)||'No shift':'';
+    const theirShift=r.swap_with_day&&swStaff?(reqCur(swStaff.id,r.swap_with_day,r.swap_with_month_key||r.month_key)||'No shift'):'';
     const since=timeSince(r.created_at);
     // Per-row status flags
     const rIsPending=r.status==='pending';
@@ -7761,7 +7775,8 @@ async function openPendingModal(pendKey){
     if(i>=0){ let a=i,b=i; while(a>0&&same[a-1].day===same[a].day-1) a--; while(b<same.length-1&&same[b+1].day===same[b].day+1) b++; grp=same.slice(a,b+1); }
   }
   const staff=staffList.find(x=>x.id===r.staff_id)||allStaff.find(x=>x.id===r.staff_id)||{};
-  const cur=getS(r.staff_id,r.day,rm-1,ry)||'No shift';
+  await ensureReqMonths([r.month_key]);
+  const cur=reqCur(r.staff_id,r.day,r.month_key)||'No shift';
   const offOnly=isOffReqRow(r)&&!isAdminUser();
   const ids=JSON.stringify(grp.map(x=>x.id));
   const E=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
