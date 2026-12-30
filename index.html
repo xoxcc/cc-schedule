@@ -6575,14 +6575,14 @@ function openMyDay(d){
     ${r.noBreaks?`<div style="font-size:11px;color:var(--text3);background:var(--surface2);padding:6px 8px;border-radius:var(--r)">☕ Break times not set yet for this day — check with your TL.</div>`:''}`;
   if(r.remark) body+=`<div style="margin-top:8px;font-size:12px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;padding:8px 10px;border-radius:var(--r)">📝 ${String(r.remark).replace(/</g,'&lt;')}</div>`;
   // week strip
-  const mon=new Date(dt); mon.setDate(dt.getDate()-((dt.getDay()+6)%7));
+  const mon=new Date(dt); mon.setDate(dt.getDate()-dt.getDay());   // contact-centre week runs Sunday–Saturday
   const strip=Array.from({length:7},(_,i)=>{const x=new Date(mon);x.setDate(mon.getDate()+i);return x;}).map(x=>{
     const inM=x.getMonth()===cm&&x.getFullYear()===cy, dd=x.getDate();
     const code=inM?(hiddenDay(dd,cm,cy)?(getS(sid,dd,cm,cy)||'🔒'):(getS(sid,dd,cm,cy)||'—')):'';
     const flags=inM&&!hiddenDay(dd,cm,cy)?((tasksMap[sid+'_'+ymdStr(cy,cm,dd)]||[]).length?'•':'')+(otData[sid+'_'+dd+'_'+cy+'-'+(cm+1)]?'+':''):'';
     const sel=inM&&dd===d;
     return `<div onclick="myDayGo(${x.getFullYear()},${x.getMonth()},${dd})" style="flex:1;text-align:center;padding:5px 2px;border-radius:var(--r);cursor:pointer;background:${sel?'var(--blue)':'var(--surface2)'};color:${sel?'#fff':inM?'var(--text)':'var(--text3)'};opacity:${inM?1:.6}">
-      <div style="font-size:9px">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][(x.getDay()+6)%7]} ${dd}</div>
+      <div style="font-size:9px">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][x.getDay()]} ${dd}</div>
       <div style="font-size:11px;font-weight:700">${inM?code:'›'}<span style="font-size:9px">${flags}</span></div></div>`;}).join('');
   document.getElementById('modalBox').innerHTML=`
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
