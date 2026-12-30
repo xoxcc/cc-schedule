@@ -6537,6 +6537,17 @@ function myDayTimeline(sid,d){
   ev.sort((x,y)=>x.t-y.t||(x.kind==='shift'?-1:1));
   return {state:'work',sh,ev,remark,noBreaks:!savedBreaksOn(sid,vd).length};
 }
+// My day can step across month boundaries: switch the app month, load it, then open that day
+async function myDayGo(y,m,d){
+  if(y===cy&&m===cm){ openMyDay(d); return; }
+  cy=y; cm=m; myDaySel=d;
+  const ml=document.getElementById('mLabel'); if(ml) ml.textContent=MONTHS[cm]+' '+cy;
+  try{ injectMalaysianHolidays(); }catch(_){}
+  try{ await loadSchedule(); }catch(_){}
+  try{ await loadBreakOverrides(); }catch(_){}
+  openMyDay(d);
+}
+function myDayStep(delta){ const dt=new Date(cy,cm,(myDaySel||1)+delta); myDayGo(dt.getFullYear(),dt.getMonth(),dt.getDate()); }
 function openMyDay(d){
   const sid=currentProfile?.staff_id; if(!sid) return;
   const now=new Date(), n=dim(cy,cm);
@@ -6570,16 +6581,16 @@ function openMyDay(d){
     const code=inM?(hiddenDay(dd,cm,cy)?(getS(sid,dd,cm,cy)||'🔒'):(getS(sid,dd,cm,cy)||'—')):'';
     const flags=inM&&!hiddenDay(dd,cm,cy)?((tasksMap[sid+'_'+ymdStr(cy,cm,dd)]||[]).length?'•':'')+(otData[sid+'_'+dd+'_'+cy+'-'+(cm+1)]?'+':''):'';
     const sel=inM&&dd===d;
-    return `<div ${inM?`onclick="openMyDay(${dd})"`:''} style="flex:1;text-align:center;padding:5px 2px;border-radius:var(--r);cursor:${inM?'pointer':'default'};background:${sel?'var(--blue)':'var(--surface2)'};color:${sel?'#fff':inM?'var(--text)':'var(--text3)'};opacity:${inM?1:.4}">
+    return `<div onclick="myDayGo(${x.getFullYear()},${x.getMonth()},${dd})" style="flex:1;text-align:center;padding:5px 2px;border-radius:var(--r);cursor:pointer;background:${sel?'var(--blue)':'var(--surface2)'};color:${sel?'#fff':inM?'var(--text)':'var(--text3)'};opacity:${inM?1:.6}">
       <div style="font-size:9px">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][(x.getDay()+6)%7]} ${dd}</div>
-      <div style="font-size:11px;font-weight:700">${code}<span style="font-size:9px">${flags}</span></div></div>`;}).join('');
+      <div style="font-size:11px;font-weight:700">${inM?code:'›'}<span style="font-size:9px">${flags}</span></div></div>`;}).join('');
   document.getElementById('modalBox').innerHTML=`
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
       <h3 style="margin:0">📋 My day</h3>
       <div style="display:flex;gap:4px">
-        <button class="btn" style="width:28px;padding:0;justify-content:center" ${d<=1?'disabled':''} onclick="openMyDay(${d-1})">←</button>
-        <button class="btn" style="font-size:11px" onclick="myDaySel=null;openMyDay()">Today</button>
-        <button class="btn" style="width:28px;padding:0;justify-content:center" ${d>=n?'disabled':''} onclick="openMyDay(${d+1})">→</button>
+        <button class="btn" style="width:28px;padding:0;justify-content:center" onclick="myDayStep(-1)">←</button>
+        <button class="btn" style="font-size:11px" onclick="{const t=new Date();myDayGo(t.getFullYear(),t.getMonth(),t.getDate());}">Today</button>
+        <button class="btn" style="width:28px;padding:0;justify-content:center" onclick="myDayStep(1)">→</button>
       </div>
     </div>
     <div class="msub">${dt.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}${isToday?' · <b style="color:var(--blue)">Today</b>':''}</div>
