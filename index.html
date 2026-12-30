@@ -13023,14 +13023,14 @@ function dutyPeople(){
 }
 async function dutyLoadWeek(){
   const days=[...Array(7)].map((_,i)=>{ const d=new Date(dutyWeek); d.setDate(d.getDate()+i); return d; });
-  const mks=[...new Set(days.map(d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`))];
+  const mks=[...new Set(days.map(d=>`${d.getFullYear()}-${d.getMonth()+1}`))];   // month_key is unpadded ('2027-1')
   const from=dutyYmd(days[0]), to=dutyYmd(days[6]);
   const [sc,tk]=await Promise.all([
     sb.from('schedule').select('staff_id,month_key,day,shift').in('month_key',mks).in('staff_id',dutyPeople().map(p=>p.id)).limit(5000),
     sb.from('tasks').select('id,staff_id,date,task_type,start_time,duration_mins,notes').gte('date',from).lte('date',to).in('staff_id',dutyPeople().map(p=>p.id)).limit(5000)]);
   if(sc.error) throw new Error(sc.error.message); if(tk.error) throw new Error(tk.error.message);
   const sh={}; (sc.data||[]).forEach(r=>{ sh[r.staff_id+'_'+r.month_key+'_'+r.day]=r.shift; });
-  dutyCtx={days, from, to, code:(sid,d)=>sh[sid+'_'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'_'+d.getDate()]||''};
+  dutyCtx={days, from, to, code:(sid,d)=>sh[sid+'_'+d.getFullYear()+'-'+(d.getMonth()+1)+'_'+d.getDate()]||''};
   dutyGrid={}; dutyTimes={}; dutyGridDirty=false; dutyRestored=null; dutyOther={};
   (tk.data||[]).filter(t=>!(t.notes||'').startsWith(DUTY_TAG)).forEach(t=>{ const k=t.staff_id+'|'+t.date; (dutyOther[k]=dutyOther[k]||[]).push(t); });
   (tk.data||[]).filter(t=>(t.notes||'').startsWith(DUTY_TAG)).forEach(t=>{ const k=t.staff_id+'|'+t.date; const pm=(t.notes||'').match(/\[(1|2)\/2\]/); const it=t.task_type+(pm?'#'+pm[1]:''); (dutyGrid[k]=dutyGrid[k]||[]); if(!dutyGrid[k].includes(it)) dutyGrid[k].push(it); dutyTimes[k+'::'+it]={start:String(t.start_time).slice(0,5),dur:t.duration_mins}; });
