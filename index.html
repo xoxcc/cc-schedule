@@ -8099,10 +8099,13 @@ function adhAnalyse(s,d){
   const sh=getS(s.id,d,cm,cy)||'';
   const tasks=adhTasksMap[s.id+'_'+ds]||[];
   const isCall=CALL_ROLES.has(s.staff_role)||s.staff_role==='New Staff';
-  const st=shiftTypes.find(t=>t.code===sh&&t.start&&t.end);
-  const off=!sh||ABSENT_FOR_BREAKS.has(sh)||isLCShift(sh);
+  // half-day composite (e.g. M-H2AL = works the 1st half only): check only the half that is worked
+  const _hd=sh.match(/^(.+)-(H[12]AL)$/), _hh=_hd?halfDayHours(_hd[1],_hd[2]):null;
+  const _bsh=_hd?_hd[1]:sh;
+  const st=shiftTypes.find(t=>t.code===_bsh&&t.start&&t.end);
+  const off=!sh||ABSENT_FOR_BREAKS.has(sh)||isLCShift(_bsh);
   const wins=[];
-  if(isCall&&st&&!off) wins.push({a:getShiftStart(sh),b:getShiftEnd(sh),kind:'shift'});
+  if(isCall&&(st||_hh)&&!off) wins.push(_hh?{a:_hh.start,b:_hh.end,kind:'shift'}:{a:getShiftStart(sh),b:getShiftEnd(sh),kind:'shift'});
   // OT is checked on its own, exactly as scheduled (e.g. shift 8–5 + OT 5–7)
   const o=getOT(s.id,d);
   if(o&&o.start&&o.end){ const a=toMin(o.start),b=toMin(o.end);
@@ -8274,7 +8277,7 @@ function adhDetail(sid){
   { const dsx=ymdStr(cy,cm,r.day); if(!_adhApp[dsx]&&!adhDetail._wait){ adhDetail._wait=true; adhAppFetch(dsx).then(()=>{ adhDetail._wait=false; adhDetail(sid); }); return; } }
   const _back=adhBack===sid?sid:null; adhBack=null;
   const hm=m=>m==null?'—':minsToTime(m), dur=m=>m>=60?`${Math.floor(m/60)}h ${String(m%60).padStart(2,'0')}m`:`${m}m`;
-  const sd=shiftTypes.find(t=>t.code===r.sh);
+  const sd=shiftTypes.find(t=>t.code===String(r.sh||'').replace(/-H[12]AL$/,''));
   const dn=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(cy,cm,r.day).getDay()];
   const box=document.getElementById('modalBox');
   let body='';
@@ -8669,7 +8672,7 @@ async function renderAdherence(){
   let html=adhStrip(res)+`<div style="border:0.5px solid var(--border);border-radius:var(--rl);overflow:auto;background:var(--surface)"><table style="border-collapse:collapse;font-size:11px;width:100%">
     <thead><tr style="background:var(--surface2)"><th style="${th};text-align:left;padding-left:12px;min-width:170px">Staff</th><th style="${th}">Shift</th><th style="${th}">First in</th><th style="${th}">Last out</th><th style="${th}">On queue</th><th style="${th}" title="Time logged out between first log-in and last log-out, compared with the break/task time given">Away<br><span style="font-size:9px;text-transform:none">total / allowed</span></th><th style="${th};min-width:260px">Timeline (8AM–10PM)</th><th style="${th};text-align:left">Flags</th></tr></thead><tbody>`;
   res.forEach((r,i)=>{
-    const sd=shiftTypes.find(t=>t.code===r.sh); const bg=i%2?'var(--surface2)':'var(--surface)';
+    const sd=shiftTypes.find(t=>t.code===String(r.sh||'').replace(/-H[12]AL$/,'')); const bg=i%2?'var(--surface2)':'var(--surface)';
     const td='padding:7px 8px;border-bottom:0.5px solid var(--border);text-align:center';
     const mainW=r.wins.filter(w=>w.kind!=='ot'); const w0=mainW[0]||r.wins[0], wl=mainW[mainW.length-1]||r.wins[r.wins.length-1];
     const hm=m=>m==null?'—':minsToTime(m);
